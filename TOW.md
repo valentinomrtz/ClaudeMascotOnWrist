@@ -133,12 +133,14 @@ Objetivo: **consumir pocos tokens** usando el modelo más barato que resuelva bi
 **Fase 4 – Calidad (7, 8, 9)**
 - ✅ Tests en verde, revisión de seguridad sin hallazgos críticos, README listo.
 
-## 9. Preguntas abiertas
+## 9. Preguntas abiertas (resueltas)
 
-- ¿Sistema operativo objetivo principal (Windows, macOS, Linux)? Condiciona el shell y el almacén seguro.
-- ¿Solo widget de escritorio, o también barra de menú/bandeja?
-- ¿Se quiere notificación al llegar a un umbral (p. ej. 90 %)?
-- ¿Uso personal o se publicará? Si se publica, revisar los términos de uso antes de apoyarse en endpoints no documentados.
+| Pregunta | Respuesta |
+|----------|-----------|
+| Sistema operativo objetivo | **Windows 11** (único objetivo en v1). Almacén seguro: Windows Credential Manager. |
+| ¿Widget o bandeja? | **Widget flotante + icono en la bandeja** (mostrar/ocultar, ajustes, salir). |
+| Notificación por umbral | **Sí**, notificación nativa de Windows con umbral configurable (90 % por defecto), una vez por ventana de reinicio. |
+| ¿Uso personal o publicado? | **Se publicará** → revisar términos de uso antes de depender de endpoints no documentados (ver `docs/data-source.md`). |
 
 ## 10. Fuera de alcance (v1)
 
