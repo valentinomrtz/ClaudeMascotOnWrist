@@ -119,3 +119,28 @@ tests/           *.test.js con `node --test` (sin dependencias)
 ```
 
 Frontend sin bundler ni framework: módulos ES nativos y `withGlobalTauri: true`. La única dependencia de npm es `@tauri-apps/cli` (dev).
+
+## 8. Compartir con el reloj (Amazfit Active Max, Zepp OS 5 / API 4.2)
+
+Flujo: `TOW (PC) ──HTTP LAN──▶ Side Service (app Zepp en el móvil) ──BLE/ZML──▶ página del reloj ──localStorage──▶ tarjeta (app-widget)`.
+
+**Servidor en TOW** (`src-tauri/core/src/share.rs`, std puro sobre `TcpListener`):
+- Desactivado por defecto. Configuración en `%LOCALAPPDATA%\TOW\share.json`: `{ "v":1, "enabled":bool, "port":47615, "token":"XXXXXXXX" }`.
+- El token tiene 8 caracteres del alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` y se genera con el RNG del SO.
+- Escucha en `0.0.0.0:<port>`. La única ruta es `GET /v1/usage`, con la cabecera `Authorization: Bearer <token>` (comparación en tiempo constante).
+  - `200` con `application/json`, `Cache-Control: no-store` y el contenido de `usage.json` tal cual.
+  - `404` si aún no hay `usage.json`.
+  - `401` si el token es incorrecto, con un retraso de 300 ms.
+  - `405` si el método no es GET y `404` para cualquier otra ruta.
+- Petición máxima de 8 KiB y timeout de lectura de 3 s. Cada conexión tiene su hilo, con un máximo de 4 a la vez; el resto se cierran.
+- Comandos Tauri:
+  - `share_status`, que devuelve `{ enabled, port, token, addresses: string[] }` con las IPv4 de la LAN;
+  - `share_enable`, `share_disable` y `share_regenerate_token`, que devuelven el mismo objeto.
+- Si `enabled` está activo, el servidor se arranca al iniciar la app.
+
+**App del reloj** (`zepp/`, proyecto Zeus; configVersion v3, apiVersion 4.0, platforms `{ "st":"r", "dw":480 }`):
+- `setting/`: dos TextInput con `settingsKey` `host` (p. ej. `192.168.1.20:47615`) y `token`.
+- `app-side/`: atiende `onRequest({method:'GET_USAGE'})` con `fetch` a `http://<host>/v1/usage` y la cabecera Bearer. Responde `{ ok, status, data }`.
+- `page/`: pide los datos al abrirse y cada 60 s mientras está abierta. Usa el mismo mapeo que `src/provider/statusline.js`, copiado en `zepp/shared/usage.js` porque no puede importar fuera de `zepp/`. Guarda el snapshot en localStorage (`tow.snapshot`).
+  - Pinta dos ARC: semana fuera (`#6B8AFD`) y sesión dentro (`#D97757`). En el centro, el % de sesión; debajo, el % semanal y las horas de reinicio. Fondo negro (AMOLED).
+- `app-widget/` (Shortcut Card): lee `tow.snapshot` de localStorage y lo pinta en compacto. Al hacer clic abre la página.
