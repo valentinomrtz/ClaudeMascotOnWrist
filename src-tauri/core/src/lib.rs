@@ -1,10 +1,10 @@
-pub mod capture; // captura de status line (stdin de Claude Code -> usage.json)
-pub mod statusline_config; // encadenado, install y uninstall en settings.json
+//! Núcleo de TOW sin dependencia de Tauri: rutas, captura de status line,
+//! encadenado e install/uninstall en `settings.json` de Claude Code.
+
+pub mod capture; // stdin de Claude Code -> usage.json (+ encadenado)
+pub mod fsutil; // escritura atómica
+pub mod paths; // rutas de datos y de settings.json
+pub mod statusline_config; // install/uninstall/status en settings.json
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn trivial() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+pub(crate) mod testutil;
