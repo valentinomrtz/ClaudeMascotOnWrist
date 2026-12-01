@@ -18,7 +18,7 @@ Prioridades: estética minimalista, bajo consumo de recursos, bajo consumo de to
 
 | ID | Requisito |
 |----|-----------|
-| F1 | Autenticación con la cuenta de Claude (sin pedir ni guardar la contraseña en claro). |
+| F1 | Conexión con la cuenta de Claude **a través de Claude Code** (status line oficial): TOW no pide ni guarda credenciales. |
 | F2 | Lectura periódica del uso de sesión y semanal (polling configurable, por defecto 60 s). |
 | F3 | Dos modos de visualización: **dos barras** (horizontal/vertical) o **anillo concéntrico** (semanal exterior, sesión interior, superpuestos). |
 | F4 | Modo **claro** y **oscuro** (con opción "seguir sistema"). |
@@ -32,7 +32,7 @@ Prioridades: estética minimalista, bajo consumo de recursos, bajo consumo de to
 
 - **Minimalismo**: sin bordes ni sombras innecesarias, una sola tipografía, máximo 2 colores de acento.
 - **Ligero**: < 100 MB RAM en reposo, CPU ~0 % entre sondeos.
-- **Privacidad**: tokens/cookies en el almacén seguro del SO (Keychain / Credential Manager / libsecret); nada sale a servidores de terceros.
+- **Privacidad**: TOW no usa red, login ni tokens. Lee solo los % de uso que Claude Code le pasa por su status line oficial (ver `docs/data-source.md` §10); nada sale del equipo.
 - **Accesibilidad**: contraste AA en ambos temas; no depender solo del color (mostrar % numérico).
 - **Robustez**: si falla la fuente de datos, mostrar el último valor con indicador "desactualizado".
 
