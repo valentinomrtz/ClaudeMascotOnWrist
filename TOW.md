@@ -18,7 +18,7 @@ Prioridades: estética minimalista, bajo consumo de recursos, bajo consumo de to
 
 | ID | Requisito |
 |----|-----------|
-| F1 | Autenticación con la cuenta de Claude (sin pedir ni guardar la contraseña en claro). |
+| F1 | Conexión con la cuenta de Claude **a través de Claude Code** (status line oficial): TOW no pide ni guarda credenciales. |
 | F2 | Lectura periódica del uso de sesión y semanal (polling configurable, por defecto 60 s). |
 | F3 | Dos modos de visualización: **dos barras** (horizontal/vertical) o **anillo concéntrico** (semanal exterior, sesión interior, superpuestos). |
 | F4 | Modo **claro** y **oscuro** (con opción "seguir sistema"). |
@@ -32,7 +32,7 @@ Prioridades: estética minimalista, bajo consumo de recursos, bajo consumo de to
 
 - **Minimalismo**: sin bordes ni sombras innecesarias, una sola tipografía, máximo 2 colores de acento.
 - **Ligero**: < 100 MB RAM en reposo, CPU ~0 % entre sondeos.
-- **Privacidad**: tokens/cookies en el almacén seguro del SO (Keychain / Credential Manager / libsecret); nada sale a servidores de terceros.
+- **Privacidad**: TOW no usa red, login ni tokens. Lee solo los % de uso que Claude Code le pasa por su status line oficial (ver `docs/data-source.md` §10); nada sale del equipo.
 - **Accesibilidad**: contraste AA en ambos temas; no depender solo del color (mostrar % numérico).
 - **Robustez**: si falla la fuente de datos, mostrar el último valor con indicador "desactualizado".
 
@@ -133,12 +133,14 @@ Objetivo: **consumir pocos tokens** usando el modelo más barato que resuelva bi
 **Fase 4 – Calidad (7, 8, 9)**
 - ✅ Tests en verde, revisión de seguridad sin hallazgos críticos, README listo.
 
-## 9. Preguntas abiertas
+## 9. Preguntas abiertas (resueltas)
 
-- ¿Sistema operativo objetivo principal (Windows, macOS, Linux)? Condiciona el shell y el almacén seguro.
-- ¿Solo widget de escritorio, o también barra de menú/bandeja?
-- ¿Se quiere notificación al llegar a un umbral (p. ej. 90 %)?
-- ¿Uso personal o se publicará? Si se publica, revisar los términos de uso antes de apoyarse en endpoints no documentados.
+| Pregunta | Respuesta |
+|----------|-----------|
+| Sistema operativo objetivo | **Windows 11** (único objetivo en v1). Almacén seguro: Windows Credential Manager. |
+| ¿Widget o bandeja? | **Widget flotante + icono en la bandeja** (mostrar/ocultar, ajustes, salir). |
+| Notificación por umbral | **Sí**, notificación nativa de Windows con umbral configurable (90 % por defecto), una vez por ventana de reinicio. |
+| ¿Uso personal o publicado? | **Se publicará** → revisar términos de uso antes de depender de endpoints no documentados (ver `docs/data-source.md`). |
 
 ## 10. Fuera de alcance (v1)
 

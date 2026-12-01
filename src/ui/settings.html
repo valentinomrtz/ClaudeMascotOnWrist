@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ajustes de TOW</title>
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      body { font-size: 12px; line-height: 16px; }
+      main { padding: 12px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
+      h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-muted); margin-bottom: 6px; }
+      .field { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; min-height: 26px; }
+      .field > label, .field > .lbl { color: var(--fg); }
+      .seg { display: flex; gap: 2px; background: var(--track); border-radius: 6px; padding: 2px; }
+      .seg label { flex: 1; text-align: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+      .seg input { position: absolute; opacity: 0; pointer-events: none; }
+      .seg label:has(input:checked) { background: var(--bg); }
+      .seg label:has(input:focus-visible) { outline: 2px solid var(--week); }
+      select, input[type=text], input[type=number], button {
+        font: inherit; color: var(--fg); background: var(--track); border: 0; border-radius: 6px; padding: 4px 8px;
+      }
+      select option { background: var(--bg); color: var(--fg); }
+      button { cursor: pointer; }
+      button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--week); }
+      .color { display: flex; gap: 6px; align-items: center; }
+      .color input[type=color] { width: 28px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+      .color input[type=text] { width: 76px; }
+      .color button { padding: 4px 6px; }
+      .check { display: flex; align-items: center; gap: 6px; }
+      .err { color: #C0392B; }
+      :root[data-theme="dark"] .err { color: #FF8A7A; }
+      .conn { display: flex; flex-direction: column; gap: 6px; }
+      .conn .path { word-break: break-all; }
+      .actions { display: flex; gap: 8px; }
+      .confirm { background: var(--track); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+      [hidden] { display: none !important; }
+      footer { margin-top: auto; font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <main id="settings"></main>
+    <script type="module" src="settings.js"></script>
+  </body>
+</html>
