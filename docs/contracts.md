@@ -97,7 +97,7 @@ Las dos ventanas (`main` y `settings`) comparten origen. Los cambios se propagan
 |---|---|---|
 | `--bg` | `#FFFFFF` | `#111111` |
 | `--fg` | `#111111` | `#EDEDED` |
-| `--fg-muted` | `rgba(17,17,17,.5)` | `rgba(237,237,237,.5)` |
+| `--fg-muted` | `rgba(17,17,17,.6)` (AA 4.9:1) | `rgba(237,237,237,.5)` |
 | `--track` | `rgba(17,17,17,.08)` | `rgba(237,237,237,.10)` |
 | `--session` | pref `sessionColor` | idem |
 | `--week` | pref `weekColor` | idem |

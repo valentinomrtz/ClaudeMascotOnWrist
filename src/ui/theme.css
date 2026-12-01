@@ -1,0 +1,65 @@
+/* Tema TOW (contrato §6). Los valores --session y --week los fija theme.js. */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FFFFFF;
+  --fg: #111111;
+  --fg-muted: rgba(17, 17, 17, 0.6);
+  --track: rgba(17, 17, 17, 0.08);
+  --session: #D97757;
+  --week: #6B8AFD;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111;
+  --fg: #EDEDED;
+  --fg-muted: rgba(237, 237, 237, 0.5);
+  --track: rgba(237, 237, 237, 0.10);
+  --session: #D97757;
+  --week: #6B8AFD;
+}
+
+/* Reset mínimo */
+*,
+*::before,
+*::after {
+  margin: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg, #FFFFFF);
+  color: var(--fg, #111111);
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea {
+  user-select: text;
+  cursor: auto;
+}
+
+/* Utilidades */
+.muted {
+  color: var(--fg-muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
