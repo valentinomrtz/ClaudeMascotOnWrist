@@ -47,7 +47,11 @@ pub fn select_shell(git_bash: Option<PathBuf>, shell: Option<PathBuf>) -> Shell 
     }
     if cfg!(windows) {
         Shell {
-            program: PathBuf::from("cmd"),
+            // %ComSpec% evita resolver "cmd" desde la carpeta de tow.exe.
+            program: std::env::var_os("ComSpec")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe")),
             flag: "/C",
         }
     } else {
@@ -64,7 +68,19 @@ fn shell_from_env() -> Shell {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    select_shell(var("CLAUDE_CODE_GIT_BASH_PATH"), var("SHELL"))
+    // Claude Code en Windows usa Git Bash aunque la variable no esté definida
+    // (y `$SHELL` suele ser una ruta MSYS como `/usr/bin/bash`): se prueba la
+    // ruta de instalación estándar antes de caer en `cmd`.
+    let git_bash = var("CLAUDE_CODE_GIT_BASH_PATH")
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            if cfg!(windows) {
+                var("ProgramFiles").map(|d| d.join("Git").join("bin").join("bash.exe"))
+            } else {
+                None
+            }
+        });
+    select_shell(git_bash, var("SHELL"))
 }
 
 /// Punto de entrada de `--statusline`.
@@ -207,8 +223,7 @@ pub fn own_line(limits: Option<&Map<String, Value>>) -> String {
 
 fn run_chained(cmd: &str, input: &[u8], shell: &Shell, timeout: Duration) -> io::Result<Vec<u8>> {
     let mut command = Command::new(&shell.program);
-    command.arg(shell.flag);
-    add_command_arg(&mut command, shell, cmd);
+    add_command_args(&mut command, shell, cmd);
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -256,20 +271,30 @@ fn run_chained(cmd: &str, input: &[u8], shell: &Shell, timeout: Duration) -> io:
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "stdout no se cerró a tiempo"))
 }
 
+/// Argumento para `cmd /S /C`: la línea entre comillas. Con `/S`, cmd quita
+/// solo la primera y la última comilla y deja intacto el resto, así que un
+/// comando con varias rutas entre comillas (`"C:/a b/x.exe" "arg"`) no se rompe.
+pub fn cmd_quoted(cmd: &str) -> String {
+    format!("\"{cmd}\"")
+}
+
 /// `cmd /C` no entiende el escapado de comillas que hace `Command::arg`
 /// (`\"`): en ese caso se pasa la línea tal cual con `raw_arg`.
 #[cfg(windows)]
-fn add_command_arg(command: &mut Command, shell: &Shell, cmd: &str) {
+fn add_command_args(command: &mut Command, shell: &Shell, cmd: &str) {
     use std::os::windows::process::CommandExt;
     if shell.flag.eq_ignore_ascii_case("/C") {
-        command.raw_arg(cmd);
+        command.raw_arg("/D /S /C");
+        command.raw_arg(cmd_quoted(cmd));
     } else {
+        command.arg(shell.flag);
         command.arg(cmd);
     }
 }
 
 #[cfg(not(windows))]
-fn add_command_arg(command: &mut Command, _shell: &Shell, cmd: &str) {
+fn add_command_args(command: &mut Command, shell: &Shell, cmd: &str) {
+    command.arg(shell.flag);
     command.arg(cmd);
 }
 
@@ -565,6 +590,15 @@ mod tests {
             );
         }
         assert_eq!(select_shell(None, None), fb);
+    }
+
+    #[test]
+    fn cmd_quoting_keeps_inner_quotes() {
+        // `cmd /S /C` quita solo la comilla exterior: el interior llega intacto.
+        let c = r#""C:/Users/Nombre Apellido/sl.exe" "--x""#;
+        assert_eq!(cmd_quoted(c), format!("\"{c}\""));
+        let q = cmd_quoted(c);
+        assert_eq!(&q[1..q.len() - 1], c);
     }
 
     #[test]
