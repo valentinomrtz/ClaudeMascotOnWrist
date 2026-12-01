@@ -186,3 +186,12 @@ Valoración [I, no es asesoría legal]:
 5. ¿Ampliamos `UsageSnapshot` para permitir ventanas ausentes (`session?`/`week?`) en vez de forzar un 0 + `stale`?
 6. ¿Quieres añadir un modo de estimación local (JSONL, opción 3) como indicador secundario (tokens de la ventana), claramente etiquetado como estimación?
 7. ¿Tienes un plan Pro o Max, y ¿puedes ejecutar el paso de verificación 1 (y 2 si procede) con tu cuenta?
+
+## 10. Decisiones del usuario (2026-12-01)
+
+- **Fuente única: status line de Claude Code (`rate_limits`).** Aceptado que solo se refresca con actividad de Claude Code; el widget lo indica con estado `stale`.
+- **Respaldo `/api/oauth/usage`: excluido** del producto. TOW no lee, copia ni usa tokens de Claude.
+- **Instalación de la status line: TOW la configura con permiso explícito** (botón en ajustes, con confirmación), encadenando la status line previa del usuario si existe, con copia de seguridad y opción de deshacer.
+- Consecuencia para F1: no hay login ni credenciales que guardar. Credential Manager no se usa. El estado "sesión caducada" de F9 pasa a ser "status line no instalada".
+- Las ventanas ausentes se modelan como `null` en `UsageSnapshot` (ver `docs/contracts.md`). No se usa la estimación por JSONL en v1.
+- Se captura **solo** `rate_limits` del JSON de stdin: cwd, ids de sesión y rutas de transcript no se guardan en disco.
