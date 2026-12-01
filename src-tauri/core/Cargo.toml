@@ -1,0 +1,10 @@
+[package]
+name = "tow-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Núcleo de TOW sin dependencia de Tauri"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
