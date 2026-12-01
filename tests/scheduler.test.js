@@ -135,7 +135,7 @@ test('umbral: una vez por ventana y de nuevo al cambiar resetsAt', async () => {
   s.start(); await flush();
   assert.equal(notes.length, 1);
   assert.equal(notes[0].title, 'Sesión al 92 %');
-  assert.match(notes[0].body, /^Se reinicia a las \d\d:\d\d$/);
+  assert.match(notes[0].body, /^Se reinicia: (\S+ )?\d\d:\d\d$/);
   t.fireByMs(60000); await flush();
   assert.equal(notes.length, 1);
   t.fireByMs(60000); await flush();

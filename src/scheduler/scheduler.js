@@ -1,5 +1,5 @@
 import { markStale, recompute } from '../provider/statusline.js';
-import { formatTime } from './time.js';
+import { formatReset } from './time.js';
 
 const TICK_MS = 30 * 1000;
 const MAX_BACKOFF_MS = 10 * 60 * 1000;
@@ -53,7 +53,7 @@ export function createScheduler({
       try {
         const p = notify({
           title: `${label} al ${Math.round(w.usedPct)} %`,
-          body: `Se reinicia a las ${formatTime(w.resetsAt, prefs.clock)}`,
+          body: `Se reinicia: ${formatReset(w.resetsAt, prefs.clock, now())}`,
         });
         if (p && typeof p.catch === 'function') p.catch(() => {});
       } catch { /* ignorar */ }
