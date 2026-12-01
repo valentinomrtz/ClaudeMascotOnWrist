@@ -1,11 +1,15 @@
+use std::io;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use serde::Serialize;
 use tow_core::paths;
+use tow_core::share::{self, ShareConfig, ShareHandle};
 use tow_core::statusline_config::{self, StatusLineState};
 
 /// Tamaño máximo de usage.json que se devuelve al frontend.
@@ -64,6 +68,95 @@ fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
     show_settings(&app).map_err(|e| format!("No se pudo abrir Ajustes: {e}"))
+}
+
+// ------------------------------------------------------ compartir con el reloj
+
+/// Servidor LAN en marcha (si lo hay).
+#[derive(Default)]
+struct ShareState(Mutex<Option<ShareHandle>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShareStatus {
+    enabled: bool,
+    port: u16,
+    token: String,
+    addresses: Vec<String>,
+}
+
+fn share_view(cfg: &ShareConfig, running: bool) -> ShareStatus {
+    ShareStatus {
+        enabled: cfg.enabled && running,
+        port: cfg.port,
+        token: cfg.token.clone(),
+        addresses: share::lan_addresses().iter().map(|a| a.to_string()).collect(),
+    }
+}
+
+fn start_error(port: u16, e: &io::Error) -> String {
+    if e.kind() == io::ErrorKind::AddrInUse {
+        format!("El puerto {port} está en uso")
+    } else {
+        format!("No se pudo abrir el puerto {port}: {e}")
+    }
+}
+
+fn start_server(cfg: &ShareConfig) -> Result<ShareHandle, String> {
+    share::start(cfg, paths::usage_path()).map_err(|e| start_error(cfg.port, &e))
+}
+
+fn lock(state: &ShareState) -> std::sync::MutexGuard<'_, Option<ShareHandle>> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command]
+fn share_status(state: tauri::State<ShareState>) -> ShareStatus {
+    let cfg = share::load(&paths::share_path());
+    let running = lock(&state).is_some();
+    share_view(&cfg, running)
+}
+
+#[tauri::command]
+fn share_enable(state: tauri::State<ShareState>) -> Result<ShareStatus, String> {
+    let path = paths::share_path();
+    let mut cfg = share::load(&path);
+    if cfg.token.is_empty() {
+        cfg.token = share::generate_token().map_err(|e| format!("No se pudo generar el código: {e}"))?;
+    }
+    let mut guard = lock(&state);
+    if guard.is_none() {
+        *guard = Some(start_server(&cfg)?);
+    }
+    cfg.enabled = true;
+    share::save(&path, &cfg).map_err(|e| format!("No se pudo guardar la configuración: {e}"))?;
+    Ok(share_view(&cfg, true))
+}
+
+#[tauri::command]
+fn share_disable(state: tauri::State<ShareState>) -> Result<ShareStatus, String> {
+    let path = paths::share_path();
+    let mut cfg = share::load(&path);
+    if let Some(h) = lock(&state).take() {
+        h.stop();
+    }
+    cfg.enabled = false;
+    share::save(&path, &cfg).map_err(|e| format!("No se pudo guardar la configuración: {e}"))?;
+    Ok(share_view(&cfg, false))
+}
+
+#[tauri::command]
+fn share_regenerate_token(state: tauri::State<ShareState>) -> Result<ShareStatus, String> {
+    let path = paths::share_path();
+    let mut cfg = share::load(&path);
+    cfg.token = share::generate_token().map_err(|e| format!("No se pudo generar el código: {e}"))?;
+    share::save(&path, &cfg).map_err(|e| format!("No se pudo guardar la configuración: {e}"))?;
+    let mut guard = lock(&state);
+    let was_running = guard.take().map(ShareHandle::stop).is_some();
+    if was_running {
+        *guard = Some(start_server(&cfg)?);
+    }
+    Ok(share_view(&cfg, was_running))
 }
 
 // ---------------------------------------------------------------- ventanas
@@ -146,10 +239,23 @@ pub fn run() {
             statusline_install,
             statusline_uninstall,
             notify,
-            open_settings
+            open_settings,
+            share_status,
+            share_enable,
+            share_disable,
+            share_regenerate_token
         ])
+        .manage(ShareState::default())
         .setup(|app| {
             setup_tray(app)?;
+            let cfg = share::load(&paths::share_path());
+            if cfg.enabled && !cfg.token.is_empty() {
+                // Si falla (p. ej. puerto ocupado) se sigue sin compartir;
+                // Ajustes lo mostrará como desactivado.
+                if let Ok(h) = share::start(&cfg, paths::usage_path()) {
+                    *lock(&app.state::<ShareState>()) = Some(h);
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

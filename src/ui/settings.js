@@ -60,6 +60,13 @@ const connError = el('div', { class: 'err', role: 'alert' });
 const connActions = el('div', { class: 'actions' });
 const confirmBox = el('div', { class: 'confirm', hidden: true });
 
+const shareToggle = el('input', { type: 'checkbox', 'aria-label': 'Compartir con el reloj' });
+const shareToggleRow = el('label', { class: 'check' }, shareToggle, 'Compartir mis % de uso con el reloj');
+const shareConfirm = el('div', { class: 'confirm', hidden: true });
+const shareInfo = el('div', { class: 'conn' });
+const shareError = el('div', { class: 'err', role: 'alert' });
+const shareActions = el('div', { class: 'actions' });
+
 function section(title, ...kids) {
   return el('section', {}, el('h2', {}, title), ...kids);
 }
@@ -79,6 +86,7 @@ root.append(
     field('Avisar al llegar a', thresholdSel),
   ),
   section('Conexión con Claude Code', connStatus, confirmBox, connError, connActions),
+  section('Compartir con el reloj', shareToggleRow, shareConfirm, shareInfo, shareError, shareActions),
   el('footer', { class: 'muted' }, 'TokenUsageWidget no está afiliado con Anthropic.'),
 );
 
@@ -145,3 +153,44 @@ async function run(cmd) {
 
 renderConn();
 run('statusline_status');
+
+// ---- Compartir con el reloj ----
+let share = null;
+let shareBusy = false;
+
+function renderShare() {
+  shareInfo.replaceChildren();
+  shareActions.replaceChildren();
+  shareToggle.disabled = shareBusy || !share;
+  shareToggle.checked = !!share?.enabled;
+  if (!share?.enabled) return;
+  if (share.addresses.length === 0) {
+    shareInfo.append(el('div', { class: 'muted' }, 'No se encontró ninguna dirección de red local.'));
+  }
+  for (const ip of share.addresses) shareInfo.append(el('div', {}, `Dirección: ${ip}:${share.port}`));
+  shareInfo.append(el('div', {}, 'Código: ', el('span', { class: 'code' }, share.token)));
+  shareActions.append(el('button', { type: 'button', disabled: shareBusy, onclick: () => runShare('share_regenerate_token') }, 'Generar código nuevo'));
+}
+
+async function runShare(cmd) {
+  shareBusy = true; shareError.textContent = ''; renderShare();
+  try { share = await invoke(cmd); } catch (e) { shareError.textContent = `Error: ${e?.message ?? e}`; }
+  shareBusy = false;
+  renderShare();
+}
+
+shareToggle.addEventListener('change', () => {
+  if (!shareToggle.checked) { shareConfirm.hidden = true; runShare('share_disable'); return; }
+  shareToggle.checked = false; // hasta que se confirme
+  const port = share?.port ?? 47615;
+  shareConfirm.replaceChildren(
+    el('div', {}, `TOW abrirá el puerto ${port} en tu red local para que la app del reloj lea tus % de uso. Windows puede pedirte permiso en el firewall: acepta solo para redes privadas.`),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', onclick: () => { shareConfirm.hidden = true; runShare('share_enable'); } }, 'Activar'),
+      el('button', { type: 'button', onclick: () => { shareConfirm.hidden = true; } }, 'Cancelar')),
+  );
+  shareConfirm.hidden = false;
+});
+
+renderShare();
+runShare('share_status');
