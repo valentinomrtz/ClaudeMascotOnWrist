@@ -573,13 +573,13 @@ mod tests {
         );
         let fb = select_shell(Some(missing.clone()), Some(missing));
         if cfg!(windows) {
-            assert_eq!(
-                fb,
-                Shell {
-                    program: "cmd".into(),
-                    flag: "/C"
-                }
-            );
+            assert_eq!(fb.flag, "/C");
+            assert!(fb.program.is_absolute(), "{:?}", fb.program);
+            assert!(fb
+                .program
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with("cmd.exe"));
         } else {
             assert_eq!(
                 fb,
