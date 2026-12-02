@@ -179,7 +179,7 @@ Maqueta: `docs/mockups/watch-remote.html`. Se basa en hooks oficiales de Claude 
 ### 9.3 Instalación y control en TOW
 - `share.json` añade `away: false` y `awayTimeoutSec: 120`.
 - Comandos Tauri: `remote_status` (devuelve `{hooksInstalled, away, awayTimeoutSec}`), `remote_install`, `remote_uninstall` y `set_away {away}`.
-- `remote_install` añade a `settings.json` → `hooks.PermissionRequest` y `hooks.Stop` una entrada `{"hooks":[{"type":"command","command":"\"<exe>\" --hook","timeout":180}]}`, sin `matcher`.
+- `remote_install` añade a `settings.json` → `hooks.PermissionRequest` y `hooks.Stop` una entrada `{"hooks":[{"type":"command","command":"\"<exe>\" --hook","timeout":630}]}`, sin `matcher` (supera el máximo de 300 s de espera). Comando extra `set_away_timeout {sec}`. Códigos extra en `/v1/answer`: 409 (ya respondido), 411, 413.
   - Conserva las entradas existentes y es idempotente.
   - Mismas garantías que la status line: copia de seguridad, rechazo de JSON inválido y escritura atómica.
   - `remote_uninstall` quita solo las entradas propias y elimina los arrays o el objeto `hooks` si quedan vacíos.

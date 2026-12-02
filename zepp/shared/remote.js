@@ -177,7 +177,7 @@ export function interpretState(res, now = Date.now()) {
 export function interpretAck(res) {
   if (!res || typeof res !== 'object') return { kind: 'network' };
   if (res.ok) return { kind: 'ok' };
-  if (res.status === 404 && res.error !== 'config') return { kind: 'gone' };
+  if ((res.status === 404 || res.status === 409) && res.error !== 'config') return { kind: 'gone' }; // 409: ya respondido
   if (res.status === 400) return { kind: 'invalid' };
   return { kind: failKind(res) };
 }
