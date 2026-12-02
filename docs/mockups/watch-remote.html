@@ -35,9 +35,9 @@ p{margin:0 0 12px}
 .btn.ok{background:var(--ok)}.btn.no{background:var(--no);color:#fff}.btn.ghost{background:#202020;color:#ddd}
 .opt{width:100%;background:#1a1a1a;border:1px solid #2e2e2e;color:#eee;border-radius:14px;padding:8px 10px;margin-top:6px;font:500 clamp(12px,2.8vw,14px) Inter,sans-serif;text-align:left;cursor:pointer}
 .opt:hover,.btn:hover{filter:brightness(1.12)}
-.rings{position:relative;width:46%;aspect-ratio:1;margin-bottom:6px}
-.rings svg{width:100%;height:100%}
-.rings b{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(18px,4.6vw,24px)}
+.edge{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.big{font-size:clamp(34px,9vw,52px);font-weight:700;line-height:1;letter-spacing:-.02em}
+.lbl{font-size:clamp(11px,2.6vw,13px);font-weight:600;margin-top:2px}
 .pill{display:inline-flex;align-items:center;gap:6px;background:#1c1c1c;border-radius:999px;padding:5px 12px;font-size:clamp(11px,2.7vw,13px);margin-top:6px;cursor:pointer;border:0;color:#eee}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--s);display:inline-block}
 .done{font-size:clamp(40px,10vw,56px);line-height:1}
@@ -119,8 +119,9 @@ let pending=2,lastMsg='';
 const arc=(r,p,c)=>{const L=2*Math.PI*r;return `<circle cx="50" cy="50" r="${r}" fill="none" stroke="#262626" stroke-width="8"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${L*p/100} ${L}" transform="rotate(-90 50 50)"/>`};
 const screens={
   home:{note:['Inicio','El uso de siempre arriba y, debajo, los avisos pendientes. Al tocar el aviso vas directo a responder.'],
-    html:()=>`<div class="rings"><svg viewBox="0 0 100 100">${arc(44,41,'#6B8AFD')}${arc(32,24,'#D97757')}</svg><b>24%</b></div>
-      <div class="k">Semana 41 % · reinicio 18:40</div>
+    html:()=>`<svg class="edge" viewBox="0 0 100 100" aria-hidden="true">${arc(47,41,'#6B8AFD').replace(/stroke-width="8"/g,'stroke-width="4"')}${arc(42,24,'#D97757').replace(/stroke-width="8"/g,'stroke-width="4"')}</svg>
+      <div class="big">24 %</div><div class="lbl" style="color:#D97757">Sesión · 13:05</div>
+      <div class="k" style="margin-top:6px"><span style="color:#6B8AFD;font-weight:600">Semana 41 %</span> · jue 18:40</div>
       ${pending?`<button class="pill" data-go="${pending===2?'perm':'ask'}"><span class="dot"></span>${pending} ${pending===1?'aviso pendiente':'avisos pendientes'}</button>`:`<div class="pill">Sin avisos</div>`}
       ${lastMsg?`<div class="k" style="margin-top:8px">${esc(lastMsg)}</div>`:''}`},
   perm:{note:['Permiso','Llega en cuanto Claude lo pide. Ves el comando entero antes de decidir. «Siempre» añade la regla solo para esta sesión.'],
