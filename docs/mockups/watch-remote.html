@@ -1,0 +1,159 @@
+<title>TOW en el reloj</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a product mock-up the user taps through
+   IDEA the actual watch face: Amazfit Active Max, 480px round AMOLED, two side keys
+   PICTURE the watch itself, large, running each screen live
+   COLOUR white / near-black ground, TOW coral #D97757 (sesión) and blue #6B8AFD (semana), green/red only on decisions
+   TYPE Inter Tight 700 for titles + Inter
+   LAYOUT laptop: watch left 55%, flow notes right; phone: title, watch, screen tabs, notes */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f10);--ink:light-dark(#141414,#ececec);--mut:light-dark(#5f5f5f,#a3a3a3);--line:light-dark(#e6e6e6,#2a2a2c);--panel:light-dark(#f6f6f6,#18181a);--s:#D97757;--w:#6B8AFD;--ok:#3DBE7A;--no:#E5534B}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:26px;margin-bottom:14px}
+p{margin:0 0 12px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.first{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.lead{color:var(--mut);font-size:17px;max-width:38em;margin-top:14px}
+.stage{display:flex;justify-content:center;padding:12px 0}
+.watch{position:relative;width:min(400px,86vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 28%,#4a4a4e,#1d1d20 62%,#0b0b0c);padding:6.5%;box-shadow:inset 0 0 0 2px #5a5a5f,inset 0 -6px 14px #000}
+.watch::before,.watch::after{content:"";position:absolute;right:-3.2%;width:4.5%;height:11%;border-radius:6px;background:linear-gradient(90deg,#2b2b2e,#59595e)}
+.watch::before{top:25%}.watch::after{top:64%}
+.screen{position:relative;width:100%;height:100%;border-radius:50%;background:#000;overflow:hidden;color:#f2f2f2;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12%}
+.screen .k{font-size:clamp(11px,2.6vw,13px);color:#9a9a9a}
+.screen .t{font-size:clamp(15px,3.6vw,19px);font-weight:600;margin:4px 0 8px}
+.cmd{font:500 clamp(11px,2.6vw,13px)/1.35 ui-monospace,Consolas,monospace;background:#161616;border:1px solid #2c2c2c;border-radius:12px;padding:8px 10px;width:100%;overflow-wrap:anywhere;text-align:left}
+.row{display:flex;gap:8px;width:100%;margin-top:10px}
+.btn{flex:1;border:0;border-radius:999px;padding:10px 6px;font:600 clamp(12px,2.9vw,14px) Inter,sans-serif;color:#000;cursor:pointer}
+.btn:active{transform:scale(.97)}
+.btn.ok{background:var(--ok)}.btn.no{background:var(--no);color:#fff}.btn.ghost{background:#202020;color:#ddd}
+.opt{width:100%;background:#1a1a1a;border:1px solid #2e2e2e;color:#eee;border-radius:14px;padding:8px 10px;margin-top:6px;font:500 clamp(12px,2.8vw,14px) Inter,sans-serif;text-align:left;cursor:pointer}
+.opt:hover,.btn:hover{filter:brightness(1.12)}
+.rings{position:relative;width:46%;aspect-ratio:1;margin-bottom:6px}
+.rings svg{width:100%;height:100%}
+.rings b{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(18px,4.6vw,24px)}
+.pill{display:inline-flex;align-items:center;gap:6px;background:#1c1c1c;border-radius:999px;padding:5px 12px;font-size:clamp(11px,2.7vw,13px);margin-top:6px;cursor:pointer;border:0;color:#eee}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--s);display:inline-block}
+.done{font-size:clamp(40px,10vw,56px);line-height:1}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 18px}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:9px 16px;font:500 15px Inter,sans-serif;cursor:pointer;min-height:44px}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.note{border-left:3px solid var(--s);padding:4px 0 4px 14px;color:var(--ink)}
+.note small{display:block;color:var(--mut);font-size:14px;margin-top:6px}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:stretch}
+.st{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.st h3{margin:0 0 6px;font:600 16px Inter,sans-serif}
+.st p{font-size:14px;color:var(--mut);margin:0}
+.st code{font-size:13px;overflow-wrap:anywhere}
+.arrow{display:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+ul{margin:0;padding-left:20px}li{margin-bottom:8px}
+.tag{font-size:13px;font-weight:600;border-radius:6px;padding:2px 7px;margin-right:6px;white-space:nowrap}
+.v{background:color-mix(in srgb,var(--ok) 20%,transparent)}.r{background:color-mix(in srgb,var(--no) 20%,transparent)}
+.foot{color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
+@media(max-width:900px){.flow{grid-template-columns:minmax(0,1fr)}.first{grid-template-columns:minmax(0,1fr)}.stage{order:2}.side{order:3}.intro{order:1}}
+@media(max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.btn:active{transform:none}}
+</style>
+
+<section class="band"><div class="wrap first">
+  <div class="intro">
+    <h1>Responde a Claude Code desde la muñeca</h1>
+    <p class="lead">Maqueta de TOW para Amazfit Active Max: permisos, preguntas y avisos de tareas terminadas, sin volver al portátil. Toca la pantalla del reloj para probar el flujo.</p>
+    <div class="tabs" role="group" aria-label="Pantallas">
+      <button class="tab" data-s="home">Inicio</button>
+      <button class="tab" data-s="perm">Permiso</button>
+      <button class="tab" data-s="ask">Pregunta</button>
+      <button class="tab" data-s="done">Tarea terminada</button>
+    </div>
+    <div class="note" id="note"></div>
+  </div>
+  <div class="stage"><div class="watch" aria-label="Reloj Amazfit Active Max (maqueta)"><div class="screen" id="scr"></div></div></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+  <h2>Cómo llega cada aviso al reloj y vuelve tu respuesta</h2>
+  <div class="flow">
+    <div class="st"><h3>1 · Claude Code</h3><p>Hook oficial <code>PermissionRequest</code> al pedir permiso o hacer una pregunta; <code>Stop</code> al terminar una tarea.</p></div>
+    <div class="st"><h3>2 · tow.exe --hook</h3><p>Si el modo «Fuera» está activo, deja el aviso en TOW y espera tu decisión. Si no, sale al instante y ves el diálogo normal.</p></div>
+    <div class="st"><h3>3 · TOW en el PC</h3><p>Cola de avisos en el servidor LAN que ya existe, protegido con el código de 8 caracteres.</p></div>
+    <div class="st"><h3>4 · App Zepp (móvil)</h3><p>El side service consulta la cola y manda el aviso al reloj por Bluetooth; devuelve tu respuesta.</p></div>
+    <div class="st"><h3>5 · Reloj</h3><p>Vibra, muestra el comando completo y tus botones. La respuesta vuelve a Claude Code como <code>allow</code> / <code>deny</code> o como respuesta a la pregunta.</p></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+  <div>
+    <h2>Lo que ya está comprobado</h2>
+    <ul>
+      <li><span class="tag v">docs</span><code>PermissionRequest</code> puede permitir o denegar en tu nombre, y contestar <code>AskUserQuestion</code> con <code>updatedInput.answers</code>.</li>
+      <li><span class="tag v">docs</span><code>Stop</code> trae el último mensaje de Claude: sirve de resumen en el aviso de «terminada».</li>
+      <li><span class="tag v">docs</span>Un hook puede esperar hasta 600 s por defecto; TOW usaría un límite más corto y, si no respondes, no decide nada.</li>
+      <li><span class="tag v">hecho</span>Servidor LAN con código y app del reloj ya existen; esto los amplía.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Lo que hay que probar antes</h2>
+    <ul>
+      <li><span class="tag r">bloqueante</span>Que la app aparezca en tu reloj: sin eso no hay nada que probar.</li>
+      <li><span class="tag r">riesgo</span>Si el side service puede consultar y hacer vibrar el reloj con la app cerrada. Si no, los avisos solo llegan con la app abierta.</li>
+      <li><span class="tag r">riesgo</span>Si en la terminal el diálogo normal aparece mientras el hook espera, o queda bloqueado hasta que el reloj responde. Por eso el modo «Fuera» va apagado por defecto.</li>
+      <li><span class="tag r">límite</span>Fuera de casa el móvil no ve el PC. Opción privada: Tailscale en ambos, sin servidores de terceros.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band foot"><div class="wrap">Maqueta interactiva con datos de ejemplo (sesiones, comandos y textos inventados). TokenUsageWidget no está afiliado con Anthropic.</div></section>
+
+<script>
+{
+const scr=document.getElementById('scr'),note=document.getElementById('note');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let pending=2,lastMsg='';
+const arc=(r,p,c)=>{const L=2*Math.PI*r;return `<circle cx="50" cy="50" r="${r}" fill="none" stroke="#262626" stroke-width="8"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${L*p/100} ${L}" transform="rotate(-90 50 50)"/>`};
+const screens={
+  home:{note:['Inicio','El uso de siempre arriba y, debajo, los avisos pendientes. Al tocar el aviso vas directo a responder.'],
+    html:()=>`<div class="rings"><svg viewBox="0 0 100 100">${arc(44,41,'#6B8AFD')}${arc(32,24,'#D97757')}</svg><b>24%</b></div>
+      <div class="k">Semana 41 % · reinicio 18:40</div>
+      ${pending?`<button class="pill" data-go="${pending===2?'perm':'ask'}"><span class="dot"></span>${pending} ${pending===1?'aviso pendiente':'avisos pendientes'}</button>`:`<div class="pill">Sin avisos</div>`}
+      ${lastMsg?`<div class="k" style="margin-top:8px">${esc(lastMsg)}</div>`:''}`},
+  perm:{note:['Permiso','Llega en cuanto Claude lo pide. Ves el comando entero antes de decidir. «Siempre» añade la regla solo para esta sesión.'],
+    html:()=>`<div class="k">tow-repo · Bash</div><div class="t">¿Permitir comando?</div>
+      <div class="cmd">npm run build &amp;&amp; npx tauri build</div>
+      <div class="row"><button class="btn no" data-act="Denegado">Denegar</button><button class="btn ok" data-act="Permitido">Permitir</button></div>
+      <button class="pill" data-act="Permitido en esta sesión" style="margin-top:8px">Siempre en esta sesión</button>`},
+  ask:{note:['Pregunta','Las preguntas de opciones de Claude (hasta 4 opciones) se contestan con un toque. Las de texto libre se quedan para el teclado.'],
+    html:()=>`<div class="k">tow-repo · Pregunta</div><div class="t">¿Qué runner de tests uso?</div>
+      <button class="opt" data-act="Respondido: node --test">node --test (sin dependencias)</button>
+      <button class="opt" data-act="Respondido: Vitest">Vitest</button>
+      <button class="opt" data-act="Respondido: Jest">Jest</button>`},
+  done:{note:['Tarea terminada','Una vibración corta y el resumen del último mensaje de Claude. Útil cuando dejas algo largo en marcha.'],
+    html:()=>`<div class="done" style="color:#3DBE7A">✓</div><div class="t">Tarea terminada</div>
+      <div class="k">tow-repo · hace 1 min</div>
+      <div class="cmd" style="margin-top:8px;font-family:Inter,sans-serif">Tests en verde (96). Instalador subido a Actions.</div>
+      <div class="row"><button class="btn ghost" data-go="home">Cerrar</button></div>`}
+};
+function show(id,flash){
+  const s=screens[id];
+  scr.innerHTML=flash?`<div class="done" style="color:${flash.startsWith('Denegado')?'#E5534B':'#3DBE7A'}">${flash.startsWith('Denegado')?'✕':'✓'}</div><div class="t">${esc(flash)}</div><div class="k">Enviado a Claude Code</div>`:s.html();
+  note.innerHTML=`<strong>${esc(s.note[0])}</strong><small>${esc(s.note[1])}</small>`;
+  document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-pressed',String(t.dataset.s===id)));
+}
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>show(t.dataset.s)));
+scr.addEventListener('click',e=>{
+  const b=e.target.closest('[data-go],[data-act]');if(!b)return;
+  if(b.dataset.go){show(b.dataset.go);return}
+  const cur=document.querySelector('.tab[aria-pressed=true]').dataset.s;
+  pending=Math.max(0,pending-1);lastMsg=b.dataset.act;
+  show(cur,b.dataset.act);
+  setTimeout(()=>show(pending?(cur==='perm'?'ask':'perm'):'home'),1400);
+});
+show('perm');
+}
+</script>
