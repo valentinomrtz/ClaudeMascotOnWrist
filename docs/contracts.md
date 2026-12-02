@@ -144,3 +144,51 @@ Flujo: `TOW (PC) ──HTTP LAN──▶ Side Service (app Zepp en el móvil) �
 - `page/`: pide los datos al abrirse y cada 60 s mientras está abierta. Usa el mismo mapeo que `src/provider/statusline.js`, copiado en `zepp/shared/usage.js` porque no puede importar fuera de `zepp/`. Guarda el snapshot en localStorage (`tow.snapshot`).
   - Pinta dos ARC: semana fuera (`#6B8AFD`) y sesión dentro (`#D97757`). En el centro, el % de sesión; debajo, el % semanal y las horas de reinicio. Fondo negro (AMOLED).
 - `app-widget/` (Shortcut Card): lee `tow.snapshot` de localStorage y lo pinta en compacto. Al hacer clic abre la página.
+
+## 9. Responder a Claude Code desde el reloj (modo «Fuera»)
+
+Maqueta: `docs/mockups/watch-remote.html`. Se basa en hooks oficiales de Claude Code (https://code.claude.com/docs/en/hooks): `PermissionRequest` y `Stop`.
+
+### 9.1 `tow.exe --hook` (tow-core `remote.rs`)
+- Lee stdin (máximo 1 MiB). Solo actúa si en `share.json` están `enabled && away`; si no, sale al instante con código 0 y SIN salida.
+- `PermissionRequest`:
+  - `tool_name == "AskUserQuestion"`: solo si todas las preguntas son de opción única (`multiSelect` falso o ausente) y tienen opciones. Crea un evento `ask` con `questions: [{question, header, options:[label]}]`. En otro caso, sin salida.
+  - `ExitPlanMode`: sin salida (no se admite en v1).
+  - Resto de herramientas: evento `perm` con `tool` y `summary`. `summary` es: `command` si es Bash; `file_path` si es Edit, Write, MultiEdit o Read; `url` si es WebFetch; en otro caso, el JSON compacto de `tool_input`. Siempre se recorta a 300 caracteres. `canAlways` vale `permission_suggestions.length > 0`.
+  - Escribe `%LOCALAPPDATA%\TOW\pending\<id>.json` de forma atómica: `{v:1,id,kind,ts,project,tool?,summary?,questions?,canAlways?}`.
+    - `id` tiene 12 caracteres hexadecimales aleatorios.
+    - `project` es el nombre de la carpeta de `cwd`, nunca la ruta completa.
+  - Comprueba cada 300 ms si existe `<id>.answer.json`, durante un máximo de `awayTimeoutSec` (120 por defecto). Al acabar borra los dos ficheros.
+  - Salida según la respuesta:
+    - `{"decision":"allow"}`: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`.
+    - `"deny"`: `behavior:"deny"` con `message:"Denegado desde el reloj."`.
+    - `"allow_always"`: `allow` más `updatedPermissions` = `permission_suggestions` con `destination` cambiado a `"session"`.
+    - `ask` con `{"answers":{"<pregunta>":"<label>"}}`: `allow` más `updatedInput` = `tool_input` con `answers` añadido. Cada label debe ser una opción válida; si no, sin salida.
+  - Si se agota el tiempo o la respuesta no es válida, no hay salida y se muestra el diálogo normal.
+- `Stop`: evento `done` con `summary` igual a `last_assistant_message`, en una sola línea y recortado a 240 caracteres. No espera nada y sale sin salida. Los `done` caducan a la hora; como máximo se guardan 20.
+- Ningún error produce un panic ni bloquea Claude Code: sale con 0 y sin salida.
+
+### 9.2 Servidor (ampliación de §8, misma autenticación Bearer)
+- `GET /v1/state`: `{v:1, away, awayTimeoutSec, usage: <objeto de usage.json o null>, events: [eventos pendientes sin respuesta, el más reciente primero]}`.
+- `POST /v1/answer`: cuerpo JSON de máximo 4 KiB con `Content-Length` obligatorio y uno de estos formatos: `{id, decision}`, `{id, answers}` o `{id, dismiss:true}` (este último, solo para `done`).
+  - Respuestas: `204`, `404` si el id no existe y `400` si el cuerpo es inválido.
+  - `id` debe cumplir `^[0-9a-f]{12}$`.
+- `POST /v1/away` con `{away: bool}`: devuelve `204`.
+- Bloqueo anti-fuerza bruta: 10 tokens incorrectos en 60 s bloquean el servidor 60 s (responde `429`).
+
+### 9.3 Instalación y control en TOW
+- `share.json` añade `away: false` y `awayTimeoutSec: 120`.
+- Comandos Tauri: `remote_status` (devuelve `{hooksInstalled, away, awayTimeoutSec}`), `remote_install`, `remote_uninstall` y `set_away {away}`.
+- `remote_install` añade a `settings.json` → `hooks.PermissionRequest` y `hooks.Stop` una entrada `{"hooks":[{"type":"command","command":"\"<exe>\" --hook","timeout":180}]}`, sin `matcher`.
+  - Conserva las entradas existentes y es idempotente.
+  - Mismas garantías que la status line: copia de seguridad, rechazo de JSON inválido y escritura atómica.
+  - `remote_uninstall` quita solo las entradas propias y elimina los arrays o el objeto `hooks` si quedan vacíos.
+- Bandeja: casilla «Modo fuera (reloj)».
+- Ajustes: sección «Responder desde el reloj» con botones Conectar/Desconectar hooks, el interruptor Modo fuera y el tiempo de espera.
+
+### 9.4 App del reloj
+- Side Service: métodos `GET_STATE`, `ANSWER` y `SET_AWAY`, mapeados a §9.2.
+- Página:
+  - Inicio como en la maqueta: anillos en el bisel, textos dentro y pastilla de pendientes.
+  - Pantallas `perm`, `ask` (una pregunta tras otra) y `done`.
+  - Consulta `GET_STATE` cada 5 s mientras está abierta y vibra cuando llega un evento nuevo.
