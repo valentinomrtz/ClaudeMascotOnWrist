@@ -19,7 +19,7 @@ function load() {
 }
 
 AppWidget({
-  state: { rows: [], bw: 0 },
+  state: { rows: [], bw: 0, badge: null },
 
   onInit() {},
 
@@ -52,11 +52,18 @@ AppWidget({
       const fill = createWidget(widget.FILL_RECT, { x: pad, y: by, w: bw, h: barH, radius: barH / 2, color });
       this.state.rows.push({ name, label, fill, barH });
     });
+    // «N avisos» (los guarda la página en tow.snapshot), a la derecha de la fila de sesión.
+    this.state.badge = createWidget(widget.TEXT, {
+      x: pad, y: Math.round(rowH * 0.08), w: bw, h: labelH, text_size: Math.round(labelH * 0.6), color: SESSION,
+      align_h: align.RIGHT, align_v: align.CENTER_V, text_style: text_style.NONE, text: '',
+    });
     this.paint();
   },
 
   paint() {
     const snap = load();
+    const n = snap && snap.pending > 0 ? Math.round(snap.pending) : 0;
+    if (this.state.badge) this.state.badge.setProperty(prop.TEXT, n ? n + (n === 1 ? ' aviso' : ' avisos') : '');
     const wins = [snap && snap.session, snap && snap.week];
     this.state.rows.forEach((r, i) => {
       const win = wins[i];
