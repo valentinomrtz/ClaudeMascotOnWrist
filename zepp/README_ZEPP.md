@@ -7,7 +7,7 @@ App del reloj con tres partes:
 
 Flujo: TOW (PC) → HTTP por LAN → app Zepp del móvil (side service) → reloj por BLE.
 
-> `appId` en `app.json` (1099001) es un número de prueba. Para publicar la app hay que pedir uno propio en la consola de Zepp OS Open Platform.
+> `appId` en `app.json` (1099002) es un número de prueba. Para publicar la app hay que pedir uno propio en la consola de Zepp OS Open Platform.
 
 ## Instalar en el reloj (Windows PowerShell)
 

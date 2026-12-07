@@ -1,10 +1,10 @@
 {
   "configVersion": "v3",
   "app": {
-    "appId": 1099001,
+    "appId": 1099002,
     "appName": "TOW",
     "appType": "app",
-    "version": { "code": 3, "name": "1.2.0" },
+    "version": { "code": 4, "name": "1.2.1" },
     "icon": "icon.png",
     "vender": "tow",
     "description": "Uso de Claude Code (sesión y semana) desde TOW en el PC."

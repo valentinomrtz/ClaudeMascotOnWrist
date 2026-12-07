@@ -1,5 +1,8 @@
 import { BaseSideService } from '@zeppos/zml/base-side';
 
+// Versión de este side service (para detectar en el reloj uno antiguo).
+const SIDE_VERSION = 2;
+
 function cleanHost(h) {
   return String(h || '')
     .trim()
@@ -43,7 +46,9 @@ AppSideService(
     onInit() {},
     onRequest(req, res) {
       const p = (req && req.params) || {};
-      if (req.method === 'GET_USAGE') {
+      if (req.method === 'PING') {
+        res(null, { ok: true, side: SIDE_VERSION });
+      } else if (req.method === 'GET_USAGE') {
         callPc(this, res, 'GET', '/v1/usage');
       } else if (req.method === 'GET_STATE') {
         callPc(this, res, 'GET', '/v1/state');
