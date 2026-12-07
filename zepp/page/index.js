@@ -192,7 +192,15 @@ Page(
           else if (r.kind === 'nodata' || r.kind === 'error') this.pollUsage(r.kind);
           else this.onFail(r.kind, res);
         })
-        .catch((e) => this.onFail('network', { link: true, error: String((e && e.message) || e) }));
+        .catch((e) => {
+          const msg = String((e && e.message) || e);
+          // El móvil aún ejecuta el side service de la 1.0 (solo GET_USAGE):
+          // se muestra el uso y se avisa de que hay que reinstalar.
+          if (msg.indexOf('unknown method') >= 0) {
+            this.state.oldSide = true;
+            this.pollUsage('error');
+          } else this.onFail('network', { link: true, error: msg });
+        });
     },
 
     // PC con una versión de TOW sin /v1/state: se pide solo el uso.
@@ -417,12 +425,13 @@ Page(
         this.setCrab(mood, CRAB_Y_FACE);
         w.status.setProperty(prop.MORE, { x: 60, y: 258, w: 360, h: 38, text_size: 30, text: status, color: col });
         w.sub.setProperty(prop.MORE, { x: 70, y: 298, w: 340, h: 28, text_size: 22, text: sub, color: s.failKind && !s.activity ? WARN : GRAY });
-        const diag = s.failKind && !s.activity ? s.failDetail || '' : '';
+        const diag = s.oldSide ? 'app del móvil antigua: reinstala' : s.failKind && !s.activity ? s.failDetail || '' : '';
         w.diag.setProperty(prop.VISIBLE, !!diag);
         if (diag) w.diag.setProperty(prop.TEXT, diag);
         const n = pend.length;
         w.pill.setProperty(prop.VISIBLE, n > 0);
         if (n > 0) w.pill.setProperty(prop.TEXT, pillText(n));
+        if (s.oldSide && !s.failKind) w.sub.setProperty(prop.MORE, { text: 'Solo uso (desliza →)', color: WARN });
         w.away.setProperty(prop.VISIBLE, true);
         w.away.setProperty(prop.MORE, { text: s.away ? 'Fuera: sí' : 'Fuera: no', color: s.away ? OK : GRAY });
         return;
