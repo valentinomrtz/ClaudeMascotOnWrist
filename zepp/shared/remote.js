@@ -4,6 +4,11 @@ import { normalizeActivity } from './mascot.js';
 
 export const ID_RE = /^[0-9a-f]{12}$/;
 export const MAX_OPTIONS = 4;
+export const REPLY_MAX = 300;
+export const MAX_REPLIES = 3;
+export const DEFAULT_REPLIES = ['Continúa', 'Ejecuta los tests', 'Haz commit'];
+/** Estados en los que Claude está trabajando (se ofrece «Parar»). */
+export const WORKING_MOODS = ['think', 'read', 'type', 'test', 'git', 'web', 'sub', 'mcp', 'run', 'ask'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isStr = (v) => typeof v === 'string';
@@ -29,8 +34,25 @@ export function normalizeEvent(raw) {
     if (questions.some((q) => !q)) return null;
     return { ...base, questions };
   }
-  if (raw.kind === 'done') return { ...base, summary: isStr(raw.summary) ? raw.summary : '' };
+  if (raw.kind === 'done') return { ...base, summary: isStr(raw.summary) ? raw.summary : '', canReply: raw.canReply === true };
   return null;
+}
+
+/** ¿Hay alguien esperando? perm/ask, o un `done` cuyo hook espera una orden (§11.1). */
+export function isBlocking(e) {
+  return !!e && (e.kind === 'perm' || e.kind === 'ask' || (e.kind === 'done' && e.canReply === true));
+}
+
+/** Respuestas rápidas configuradas en la app Zepp (máx. 3, ≤ 40 caracteres); si no hay, las de por defecto. */
+export function normalizeReplies(list) {
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (!isStr(r)) continue;
+    const t = r.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (t && out.indexOf(t) < 0) out.push(t);
+    if (out.length >= MAX_REPLIES) break;
+  }
+  return out.length ? out : DEFAULT_REPLIES.slice();
 }
 
 /**
@@ -54,6 +76,7 @@ export function stateToView(state, now = Date.now()) {
     snapshot: state.usage ? toSnapshot(state.usage, now) : null,
     activity: normalizeActivity(state.activity),
     events,
+    stopPending: state.stopPending === true,
   };
 }
 
@@ -71,7 +94,7 @@ export function pending(events, dismissed) {
  */
 export function nextScreen(events, dismissed) {
   const list = pending(events, dismissed);
-  const blocking = list.filter((e) => e.kind === 'perm' || e.kind === 'ask').sort((a, b) => a.ts - b.ts);
+  const blocking = list.filter(isBlocking).sort((a, b) => a.ts - b.ts);
   if (blocking.length) return blocking[0];
   const done = list.filter((e) => e.kind === 'done').sort((a, b) => b.ts - a.ts);
   return done[0] || null;
@@ -98,7 +121,14 @@ export function formatAnswer(event, input) {
     }
     return { id: event.id, answers };
   }
-  if (event.kind === 'done') return { id: event.id, dismiss: true };
+  if (event.kind === 'done') {
+    if (input === null || input === undefined) return { id: event.id, dismiss: true };
+    if (!event.canReply || !isStr(input)) return null;
+    const t = input.trim();
+    // eslint-disable-next-line no-control-regex
+    if (!t || t.length > REPLY_MAX || /[\u0000-\u001f\u007f]/.test(t)) return null;
+    return { id: event.id, reply: t };
+  }
   return null;
 }
 
@@ -170,6 +200,7 @@ export function interpretState(res, now = Date.now()) {
   if (!res || typeof res !== 'object') return { kind: 'network' };
   if (res.ok) {
     const view = stateToView(res.data, now);
+    if (view) view.replies = normalizeReplies(res.replies);
     return view ? { kind: 'ok', view } : { kind: 'error' };
   }
   return { kind: failKind(res) };

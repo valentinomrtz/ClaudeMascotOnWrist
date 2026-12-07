@@ -4,7 +4,7 @@
     "appId": 1099002,
     "appName": "TOW",
     "appType": "app",
-    "version": { "code": 4, "name": "1.2.1" },
+    "version": { "code": 5, "name": "1.3.0" },
     "icon": "icon.png",
     "vender": "tow",
     "description": "Uso de Claude Code (sesión y semana) desde TOW en el PC."

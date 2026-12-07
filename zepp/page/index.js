@@ -4,11 +4,11 @@ import { LocalStorage } from '@zos/storage';
 import { Vibrator, VIBRATOR_SCENE_NOTIFICATION } from '@zos/sensor';
 import { setPageBrightTime } from '@zos/display';
 import { BasePage } from '@zeppos/zml/base-page';
-import { arcEnd, interpretResponse, recompute } from '../shared/usage.js';
+import { arcEnd, interpretResponse, recompute, updatedText } from '../shared/usage.js';
 import { displayMood, mascotView } from '../shared/mascot.js';
 import {
-  ago, formatAnswer, homeTexts, interpretAck, interpretState, newEventIds, nextScreen, paginate,
-  pending, pillText, truncate,
+  ago, formatAnswer, homeTexts, interpretAck, interpretState, isBlocking, newEventIds, nextScreen, paginate,
+  pending, pillText, truncate, DEFAULT_REPLIES, WORKING_MOODS,
 } from '../shared/remote.js';
 
 const KEY = 'tow.snapshot';
@@ -101,6 +101,10 @@ Page(
       textPage: 0,
       askStep: 0,
       askAnswers: [],
+      replies: DEFAULT_REPLIES.slice(), // respuestas rápidas para «terminado» (§11.1)
+      stopPending: false, // «Parar» pedido y aún no atendido por Claude Code (§11.2)
+      stopArm: false, // primer toque en «Parar»: pide confirmación
+      stopTimer: null,
     },
 
     build() {
@@ -151,7 +155,12 @@ Page(
         click_func: () => this.toggleAway(),
         longpress_func: () => this.toggleAway(),
       });
-      w.faceSet = [w.status, w.sub, w.pill, w.away, w.diag];
+      w.stop = createWidget(widget.BUTTON, {
+        x: 243, y: 404, w: 145, h: 44, radius: 22, normal_color: PANEL, press_color: 0x333338,
+        color: NO, text_size: 22, text: 'Parar',
+        click_func: () => this.tapStop(),
+      });
+      w.faceSet = [w.status, w.sub, w.pill, w.away, w.diag, w.stop];
       this.setUsageVisible(false);
       this.setFaceVisible(false);
 
@@ -220,6 +229,8 @@ Page(
       s.failDetail = '';
       s.away = view.away;
       s.events = view.events;
+      if (view.replies) s.replies = view.replies;
+      s.stopPending = view.stopPending === true;
       s.activity = view.activity || null;
       const ids = view.events.map((e) => e.id);
       s.dismissed = s.dismissed.filter((id) => ids.indexOf(id) >= 0);
@@ -230,7 +241,7 @@ Page(
         this.buzz();
         try { setPageBrightTime({ brightTime: BRIGHT_MS }); } catch (e) {}
         // Una decisión pendiente se atiende en la cara principal.
-        if (view.events.some((e) => fresh.indexOf(e.id) >= 0 && e.kind !== 'done')) s.pane = 'face';
+        if (view.events.some((e) => fresh.indexOf(e.id) >= 0 && isBlocking(e))) s.pane = 'face';
       }
       this.save();
       this.render();
@@ -277,6 +288,42 @@ Page(
         .catch(() => this.onFail('network'));
     },
 
+    // «Parar» (§11.2): el primer toque pide confirmación durante 3 s; el segundo lo envía.
+    tapStop() {
+      const s = this.state;
+      if (s.stopPending || s.busy) return;
+      if (!s.stopArm) {
+        s.stopArm = true;
+        if (s.stopTimer) clearTimeout(s.stopTimer);
+        s.stopTimer = setTimeout(() => {
+          s.stopTimer = null;
+          s.stopArm = false;
+          this.render();
+        }, 3000);
+        this.render();
+        return;
+      }
+      if (s.stopTimer) clearTimeout(s.stopTimer);
+      s.stopTimer = null;
+      s.stopArm = false;
+      s.busy = true;
+      this.request({ method: 'STOP' })
+        .then((res) => {
+          s.busy = false;
+          const r = interpretAck(res);
+          if (r.kind === 'ok') {
+            s.stopPending = true;
+            this.flashMsg('Parando', 'Claude se detendrá en su siguiente paso', true);
+          } else {
+            this.flashMsg('No enviado', STATUS_TEXT[r.kind] ? STATUS_TEXT[r.kind].split('\n')[0] : 'Error', false);
+          }
+        })
+        .catch(() => {
+          s.busy = false;
+          this.flashMsg('No enviado', 'PC no disponible', false);
+        });
+    },
+
     // ---- navegación ----
 
     showPane(pane) {
@@ -303,7 +350,7 @@ Page(
     currentEvent() {
       const s = this.state;
       const next = nextScreen(s.events, s.dismissed);
-      if (next && next.kind !== 'done') {
+      if (next && isBlocking(next)) {
         if (s.openId !== next.id) {
           s.openId = next.id;
           s.askStep = 0;
@@ -433,13 +480,28 @@ Page(
         if (n > 0) w.pill.setProperty(prop.TEXT, pillText(n));
         if (s.oldSide && !s.failKind) w.sub.setProperty(prop.MORE, { text: 'Solo uso (desliza →)', color: WARN });
         w.away.setProperty(prop.VISIBLE, true);
-        w.away.setProperty(prop.MORE, { text: s.away ? 'Fuera: sí' : 'Fuera: no', color: s.away ? OK : GRAY });
+        // «Parar» solo mientras Claude trabaja (o con una petición en curso).
+        const working = !s.failKind && (WORKING_MOODS.indexOf(mood) >= 0 || s.stopPending);
+        w.away.setProperty(prop.MORE, {
+          x: working ? 92 : 165, y: 404, w: working ? 145 : 150, h: 44,
+          text: s.away ? 'Fuera: sí' : 'Fuera: no', color: s.away ? OK : GRAY,
+        });
+        w.stop.setProperty(prop.VISIBLE, working);
+        if (working) {
+          w.stop.setProperty(prop.MORE, {
+            x: 243, y: 404, w: 145, h: 44,
+            text: s.stopPending ? 'Parando…' : s.stopArm ? '¿Parar?' : 'Parar',
+            color: s.stopPending ? GRAY : s.stopArm ? 0xffffff : NO,
+            normal_color: s.stopArm ? NO : PANEL,
+          });
+        }
         return;
       }
       // Cara con evento: cangrejo más alto y el contenido debajo.
       w.pill.setProperty(prop.VISIBLE, false);
       w.away.setProperty(prop.VISIBLE, false);
       w.diag.setProperty(prop.VISIBLE, false);
+      w.stop.setProperty(prop.VISIBLE, false);
       this.setCrab(mood, CRAB_Y_EVENT);
       w.status.setProperty(prop.MORE, { x: 60, y: 204, w: 360, h: 32, text_size: 28, text: status, color: col });
       w.sub.setProperty(prop.MORE, { x: 70, y: 232, w: 340, h: 24, text_size: 20, text: sub, color: GRAY });
@@ -488,8 +550,13 @@ Page(
       w.big.setProperty(prop.TEXT, t.big);
       w.sess.setProperty(prop.TEXT, t.session);
       w.week.setProperty(prop.TEXT, t.week);
-      const warn = s.failKind ? STATUS_TEXT[s.failKind].split('\n')[0] : snap.stale ? 'desactualizado' : '';
-      w.note.setProperty(prop.TEXT, warn);
+      const warn = s.failKind ? STATUS_TEXT[s.failKind].split('\n')[0] : '';
+      // Cuándo llegó el dato: el uso solo se refresca cuando Claude Code responde en el PC.
+      const upd = updatedText(snap, Date.now());
+      w.note.setProperty(prop.MORE, {
+        x: 90, y: 296, w: 300, h: 28, text: warn || upd,
+        color: warn || snap.stale ? WARN : GRAY,
+      });
     },
 
     // Helpers de widgets de pantalla de evento
@@ -617,17 +684,36 @@ Page(
     },
 
     drawDone(ev) {
-      this.drawBox(ev.summary || '(sin resumen)', 260, 88);
-      this.gButton({
-        x: 150, y: 356, w: 180, h: 62, normal_color: 0x26262b, color: 0xffffff, text: 'Cerrar',
-        click_func: () => this.send(ev, null, 'Cerrado', true),
+      if (!ev.canReply) {
+        this.drawBox(ev.summary || '(sin resumen)', 260, 88);
+        this.gButton({
+          x: 150, y: 356, w: 180, h: 62, normal_color: 0x26262b, color: 0xffffff, text: 'Cerrar',
+          click_func: () => this.send(ev, null, 'Cerrado', true),
+        });
+        return;
+      }
+      // Claude espera una orden (§11.1): respuestas rápidas en rejilla 2x2 con «Cerrar».
+      this.drawBox(ev.summary || '(sin resumen)', 258, 64);
+      const items = this.state.replies.slice(0, 3).map((t) => ({ t, reply: true }));
+      items.push({ t: 'Cerrar', reply: false });
+      items.forEach((it, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        this.gButton({
+          x: 92 + col * 150, y: 328 + row * 52, w: 146, h: 46, radius: 23,
+          normal_color: it.reply ? 0x24324a : 0x26262b, press_color: 0x3a3a3e, color: 0xffffff,
+          text_size: 18, text: truncate(it.t, 13),
+          click_func: () => (it.reply
+            ? this.send(ev, it.t, 'Enviado', true, 'Claude sigue: ' + truncate(it.t, 20))
+            : this.send(ev, null, 'Cerrado', true)),
+        });
       });
     },
 
     // ---- respuestas ----
 
     // Envía la respuesta; `input` según formatAnswer. `positive` solo cambia el icono y el color del aviso.
-    send(ev, input, label, positive) {
+    send(ev, input, label, positive, sub) {
       const s = this.state;
       if (s.busy) return;
       const body = formatAnswer(ev, input);
@@ -639,7 +725,7 @@ Page(
           const r = interpretAck(res);
           // 404: ya no existe (caducó o se respondió en el PC); se da por atendido.
           if (r.kind === 'ok' || r.kind === 'gone') {
-            this.finish(ev, r.kind === 'ok' ? label : 'Ya no estaba', positive && r.kind === 'ok');
+            this.finish(ev, r.kind === 'ok' ? label : 'Ya no estaba', positive && r.kind === 'ok', r.kind === 'ok' ? sub : '');
           } else {
             s.askStep = 0;
             s.askAnswers = [];
@@ -654,7 +740,7 @@ Page(
         });
     },
 
-    finish(ev, label, positive) {
+    finish(ev, label, positive, sub) {
       const s = this.state;
       s.dismissed.push(ev.id);
       if (s.openId === ev.id) s.openId = null;
@@ -662,7 +748,7 @@ Page(
       s.askAnswers = [];
       s.textPage = 0;
       this.save();
-      this.flashMsg(label, ev.kind === 'done' ? '' : 'Enviado a Claude Code', positive);
+      this.flashMsg(label, sub || (ev.kind === 'done' ? '' : 'Enviado a Claude Code'), positive);
     },
 
     // Pantalla de 1,2 s con ✓/✕; después vuelve a la cara (siguiente evento o cangrejo).
@@ -687,6 +773,8 @@ Page(
       const s = this.state;
       if (s.timer) clearInterval(s.timer);
       if (s.holdTimer) clearTimeout(s.holdTimer);
+      if (s.stopTimer) clearTimeout(s.stopTimer);
+      s.stopTimer = null;
       s.timer = null;
       s.holdTimer = null;
       this.killCrab();

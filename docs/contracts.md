@@ -225,3 +225,31 @@ La mascota y la lógica de herramienta → estado se adaptan de https://github.c
   - Cada estado se mantiene al menos 5 s en pantalla.
 - Cara principal: cangrejo, estado en mayúsculas y `label · project`. Con un evento `perm` o `ask` pendiente, el cangrejo pasa a `ask` y el comando y los botones aparecen debajo, en la misma cara.
 - Deslizar a la derecha muestra el uso (anillos en el bisel); deslizar a la izquierda vuelve.
+
+## 11. Mando a distancia: responder a «terminado», «Parar» y frescura del uso
+
+### 11.1 Responder a «terminado» (solo en modo Fuera)
+- `Stop` crea el `done` con `canReply: true` y espera hasta `awayTimeoutSec` (comprueba cada 300 ms) una respuesta en `<id>.answer.json`.
+  - `{id, reply:"<texto>"}`: el hook sale con `{"decision":"block","reason":"Mensaje del usuario desde el reloj: <texto>"}` y Claude sigue trabajando con esa orden. El evento se borra.
+  - `{id, dismiss:true}` (borra el evento): sale sin salida.
+  - Sin respuesta, modo Fuera desactivado o petición de «Parar»: sale sin salida y el evento se queda como `done` normal (sin `canReply`) durante la hora habitual.
+  - Si TOW está cerrado o hay una petición de «Parar», no espera.
+- `reply`: texto de 1 a 300 caracteres tras recortar espacios, sin caracteres de control. Solo vale para un `done` con `canReply`; en otro caso, 400.
+- Mientras espera, la terminal de Claude Code muestra el hook en curso: es el precio de poder contestar desde el reloj.
+- Reloj: un `done` con `canReply` se trata como bloqueante (aparece solo en la cara principal y vibra). Muestra el resumen y una rejilla 2x2 con las tres respuestas rápidas y «Cerrar».
+- Respuestas rápidas: ajustes de la app en Zepp (`reply1`..`reply3`, máx. 40 caracteres en el reloj). Por defecto: «Continúa», «Ejecuta los tests», «Haz commit». El side service las adjunta como `replies` a cada respuesta.
+
+### 11.2 Parar
+- `POST /v1/stop` con exactamente `{stop:true}` → escribe `%LOCALAPPDATA%\TOW\stop.json` `{ts}` y responde 204. `GET /v1/state` añade `stopPending: bool`.
+- La petición caduca a los 10 min. La consume (la borra) el primer hook que llegue:
+  - `PreToolUse`: salida `{"continue":false,"stopReason":"Parado desde el reloj."}`.
+  - `PermissionRequest`: `deny` con `message:"Parado desde el reloj."` e `interrupt:true`.
+  - `Stop`: no espera respuesta.
+  - `UserPromptSubmit` la borra sin actuar (el usuario ya ha dado una orden nueva).
+- Actividad tras parar: `idle` con label «Parado desde el reloj.».
+- Funciona con compartir activado, esté o no el modo Fuera.
+- `PreToolUse` pasa a hook síncrono con `timeout: 10` (los otros dos de actividad siguen asíncronos). Al arrancar, TOW actualiza solo los hooks ya conectados con una forma antigua (`hooks_config::needs_upgrade` + `install`).
+- Reloj: botón «Parar» junto a «Fuera» mientras el estado es de trabajo (`think`, `read`, `type`, `test`, `git`, `web`, `sub`, `mcp`, `run`, `ask`). Primer toque: «¿Parar?» durante 3 s; segundo toque: envía. Con la petición en curso muestra «Parando…».
+
+### 11.3 Frescura del uso
+- Pantalla de uso: debajo de las cifras, «Actualizado hace N min/h/d» (o «ahora») a partir de `captured_at`. En ámbar si el dato está `stale` o hay un error.

@@ -113,3 +113,15 @@ export function interpretResponse(res, now = Date.now()) {
   if (res.status === -1 || res.status === 0) return { kind: 'network' };
   return { kind: 'error' };
 }
+
+/** «Actualizado hace 12 min» a partir de `fetchedAt` (vacío si no hay dato). */
+export function updatedText(snapshot, now = Date.now()) {
+  const t = snapshot && snapshot.fetchedAt ? Date.parse(snapshot.fetchedAt) : NaN;
+  if (!Number.isFinite(t)) return '';
+  const m = Math.floor((now - t) / 60000);
+  if (m < 1) return 'Actualizado ahora';
+  if (m < 60) return 'Actualizado hace ' + m + ' min';
+  const h = Math.floor(m / 60);
+  if (h < 24) return 'Actualizado hace ' + h + ' h';
+  return 'Actualizado hace ' + Math.floor(h / 24) + ' d';
+}

@@ -1,13 +1,18 @@
 import { BaseSideService } from '@zeppos/zml/base-side';
 
 // Versión de este side service (para detectar en el reloj uno antiguo).
-const SIDE_VERSION = 2;
+const SIDE_VERSION = 3;
 
 function cleanHost(h) {
   return String(h || '')
     .trim()
     .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
+}
+
+// Respuestas rápidas para «terminado» (§11.1), configuradas en la app Zepp.
+function replies() {
+  return ['reply1', 'reply2', 'reply3'].map((k) => String(settings.settingsStorage.getItem(k) || ''));
 }
 
 // Llamada HTTP al PC. Responde siempre { ok, status, data } o { ok:false, status, error }.
@@ -35,7 +40,7 @@ async function callPc(svc, res, method, path, body) {
       res(null, { ok: false, status, error: 'locked', host });
       return;
     }
-    res(null, { ok: status >= 200 && status < 300, status, data, host });
+    res(null, { ok: status >= 200 && status < 300, status, data, host, replies: replies() });
   } catch (e) {
     res(null, { ok: false, status: -1, error: String((e && e.message) || e), host });
   }
@@ -54,6 +59,8 @@ AppSideService(
         callPc(this, res, 'GET', '/v1/state');
       } else if (req.method === 'ANSWER') {
         callPc(this, res, 'POST', '/v1/answer', p);
+      } else if (req.method === 'STOP') {
+        callPc(this, res, 'POST', '/v1/stop', { stop: true });
       } else if (req.method === 'SET_AWAY') {
         callPc(this, res, 'POST', '/v1/away', { away: p.away === true });
       } else {
