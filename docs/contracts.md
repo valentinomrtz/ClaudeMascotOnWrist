@@ -192,3 +192,36 @@ Maqueta: `docs/mockups/watch-remote.html`. Se basa en hooks oficiales de Claude 
   - Inicio como en la maqueta: anillos en el bisel, textos dentro y pastilla de pendientes.
   - Pantallas `perm`, `ask` (una pregunta tras otra) y `done`.
   - Consulta `GET_STATE` cada 5 s mientras está abierta y vibra cuando llega un evento nuevo.
+
+## 10. Mascota: estado de actividad (crab-buddy, MIT)
+
+La mascota y la lógica de herramienta → estado se adaptan de https://github.com/pvjbuilds/crab-buddy (MIT, © 2026 pvjbuilds). Hay que mantener el aviso de licencia en `THIRD_PARTY_NOTICES.md`. La referencia visual es `docs/mockups/watch-remote.html`.
+
+### 10.1 PC
+- `tow.exe --hook` procesa también `SessionStart`, `UserPromptSubmit`, `PreToolUse` y `Stop`. Escribe de forma atómica `%LOCALAPPDATA%\TOW\activity.json`:
+  `{ "v":1, "mood":"idle|think|read|type|test|git|web|sub|mcp|run|ask|done", "label":"...", "project":"<nombre de carpeta>", "ts":<epoch s> }`
+  - Solo se escribe si `share.enabled`; no depende de away. Nunca se guarda el prompt ni el contenido de los ficheros.
+  - `SessionStart` → `idle`. `UserPromptSubmit` → `think` («Pensando»). `Stop` → `done` (`label` = resumen de 120 caracteres). `PermissionRequest` → `ask`, además de su lógica de §9.
+  - `PreToolUse` se clasifica así, con un `label` corto en español:
+    - Read/Grep/Glob/LS → `read`, «Leyendo <archivo>».
+    - Edit/Write/MultiEdit/NotebookEdit → `type`, «Editando <archivo>».
+    - Bash con `(npm|pnpm|yarn) (run )?test|pytest|jest|vitest|cargo test|go test|node --test` → `test`, «Tests: <cmd>».
+    - Bash con `git (commit|push|merge|rebase)` → `git`, «git <sub>».
+    - Resto de Bash → `run`, «Ejecutando <cmd>».
+    - WebFetch/WebSearch → `web`, «Buscando en la web».
+    - Task/Agent → `sub`, «Delegando en un agente».
+    - `mcp__<srv>__*` → `mcp`, «Usando <srv>».
+    - Otra herramienta → `run`, «<Tool>».
+    - `<archivo>` es solo el nombre del fichero, sin ruta. `<cmd>` se recorta a 40 caracteres.
+- Los hooks de actividad (`SessionStart`, `UserPromptSubmit`, `PreToolUse`) se instalan con `"async": true, "timeout": 5` y no producen salida. `PermissionRequest` y `Stop` siguen siendo síncronos y rápidos.
+- `GET /v1/state` añade `activity` (el objeto anterior o null).
+
+### 10.2 Reloj
+- Fotogramas PNG pre-renderizados del cangrejo (rejilla de 38×30 escalada ×8 = 304×240) en `zepp/assets/common.r/crab/<mood>_<n>.png`. Los genera `zepp/tools/render-crab.mjs`, en Node sin dependencias (codificador PNG propio con zlib). Se animan con `IMG_ANIM`.
+- El estado mostrado se deriva así:
+  - `idle` con más de 10 min, o sin `activity` → `doze` («Chilling»).
+  - `done` con más de 60 s → `doze`.
+  - Entre las 00:00 y las 05:00 locales, `doze` → `night`.
+  - Cada estado se mantiene al menos 5 s en pantalla.
+- Cara principal: cangrejo, estado en mayúsculas y `label · project`. Con un evento `perm` o `ask` pendiente, el cangrejo pasa a `ask` y el comando y los botones aparecen debajo, en la misma cara.
+- Deslizar a la derecha muestra el uso (anillos en el bisel); deslizar a la izquierda vuelve.
