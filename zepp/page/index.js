@@ -55,6 +55,17 @@ function chord(y, margin) {
   return Math.max(60, Math.floor(2 * Math.sqrt(Math.max(0, R * R - dy * dy))) - margin);
 }
 
+// Texto corto para saber dónde se corta: «sin móvil» (Bluetooth / side
+// service), «red» (el móvil no llega al PC) o el código HTTP.
+function failDetail(res) {
+  if (!res || typeof res !== 'object') return 'sin respuesta del móvil';
+  if (res.link) return 'sin enlace con el móvil';
+  const host = res.host ? String(res.host) : '';
+  const what = res.status === -1 ? 'red: ' + String(res.error || '').slice(0, 24)
+    : res.status > 0 ? 'HTTP ' + res.status : String(res.error || '');
+  return [host, what].filter(Boolean).join(' · ').slice(0, 40);
+}
+
 const STATUS_TEXT = {
   loading: 'Conectando…',
   config: 'Configura TOW en la app Zepp',
@@ -127,6 +138,8 @@ Page(
       // Cara principal: estado, `label · project`, pastilla de avisos y «Fuera».
       w.status = txt({ x: 60, y: 258, w: 360, h: 38, text_size: 30, text: '' });
       w.sub = txt({ x: 70, y: 298, w: 340, h: 28, text_size: 22, color: GRAY, text: '' });
+      // Diagnóstico de red bajo «PC no disponible» (qué IP y qué falla).
+      w.diag = txt({ x: 80, y: 326, w: 320, h: 24, text_size: 17, color: GRAY, text: '' });
       w.pill = createWidget(widget.BUTTON, {
         x: 120, y: 340, w: 240, h: 54, radius: 27, normal_color: PANEL, press_color: 0x333338,
         color: 0xffffff, text_size: 24, text: '',
@@ -138,7 +151,7 @@ Page(
         click_func: () => this.toggleAway(),
         longpress_func: () => this.toggleAway(),
       });
-      w.faceSet = [w.status, w.sub, w.pill, w.away];
+      w.faceSet = [w.status, w.sub, w.pill, w.away, w.diag];
       this.setUsageVisible(false);
       this.setFaceVisible(false);
 
@@ -177,9 +190,9 @@ Page(
           const r = interpretState(res, Date.now());
           if (r.kind === 'ok') this.onState(r.view);
           else if (r.kind === 'nodata' || r.kind === 'error') this.pollUsage(r.kind);
-          else this.onFail(r.kind);
+          else this.onFail(r.kind, res);
         })
-        .catch(() => this.onFail('network'));
+        .catch((e) => this.onFail('network', { link: true, error: String((e && e.message) || e) }));
     },
 
     // PC con una versión de TOW sin /v1/state: se pide solo el uso.
@@ -188,14 +201,15 @@ Page(
         .then((res) => {
           const r = interpretResponse(res, Date.now());
           if (r.kind === 'ok') this.onState({ away: this.state.away, snapshot: r.snapshot, activity: null, events: [] });
-          else this.onFail(r.kind === 'error' ? kind : r.kind);
+          else this.onFail(r.kind === 'error' ? kind : r.kind, res);
         })
-        .catch(() => this.onFail('network'));
+        .catch((e) => this.onFail('network', { link: true, error: String((e && e.message) || e) }));
     },
 
     onState(view) {
       const s = this.state;
       s.failKind = null;
+      s.failDetail = '';
       s.away = view.away;
       s.events = view.events;
       s.activity = view.activity || null;
@@ -214,8 +228,9 @@ Page(
       this.render();
     },
 
-    onFail(kind) {
+    onFail(kind, res) {
       this.state.failKind = kind;
+      this.state.failDetail = failDetail(res);
       this.render();
     },
 
@@ -402,6 +417,9 @@ Page(
         this.setCrab(mood, CRAB_Y_FACE);
         w.status.setProperty(prop.MORE, { x: 60, y: 258, w: 360, h: 38, text_size: 30, text: status, color: col });
         w.sub.setProperty(prop.MORE, { x: 70, y: 298, w: 340, h: 28, text_size: 22, text: sub, color: s.failKind && !s.activity ? WARN : GRAY });
+        const diag = s.failKind && !s.activity ? s.failDetail || '' : '';
+        w.diag.setProperty(prop.VISIBLE, !!diag);
+        if (diag) w.diag.setProperty(prop.TEXT, diag);
         const n = pend.length;
         w.pill.setProperty(prop.VISIBLE, n > 0);
         if (n > 0) w.pill.setProperty(prop.TEXT, pillText(n));
@@ -412,6 +430,7 @@ Page(
       // Cara con evento: cangrejo más alto y el contenido debajo.
       w.pill.setProperty(prop.VISIBLE, false);
       w.away.setProperty(prop.VISIBLE, false);
+      w.diag.setProperty(prop.VISIBLE, false);
       this.setCrab(mood, CRAB_Y_EVENT);
       w.status.setProperty(prop.MORE, { x: 60, y: 204, w: 360, h: 32, text_size: 28, text: status, color: col });
       w.sub.setProperty(prop.MORE, { x: 70, y: 232, w: 340, h: 24, text_size: 20, text: sub, color: GRAY });

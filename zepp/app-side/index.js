@@ -29,12 +29,12 @@ async function callPc(res, method, path, body) {
     }
     const status = Number(r.status) || 0;
     if (status === 429) {
-      res(null, { ok: false, status, error: 'locked' });
+      res(null, { ok: false, status, error: 'locked', host });
       return;
     }
-    res(null, { ok: status >= 200 && status < 300, status, data });
+    res(null, { ok: status >= 200 && status < 300, status, data, host });
   } catch (e) {
-    res(null, { ok: false, status: -1, error: String(e) });
+    res(null, { ok: false, status: -1, error: String((e && e.message) || e), host });
   }
 }
 
