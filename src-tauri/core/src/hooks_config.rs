@@ -2,9 +2,10 @@
 //! `settings.json` de Claude Code: `hooks.PermissionRequest` y `hooks.Stop`
 //! (síncronos) reciben una entrada
 //! `{"hooks":[{"type":"command","command":"\"<exe>\" --hook","timeout":N}]}`
-//! y `SessionStart`, `UserPromptSubmit` y `PreToolUse` la misma con
-//! `"async":true,"timeout":5`; sin `matcher`. Instalar completa lo que falte
-//! (migración desde la versión de solo dos eventos).
+//! `SessionStart` y `UserPromptSubmit` la misma con `"async":true,"timeout":5`
+//! y `PreToolUse` síncrono con `"timeout":10` (para poder parar a Claude desde
+//! el reloj, §11.2); sin `matcher`. Instalar completa o corrige lo que falte
+//! (migración desde versiones anteriores).
 //!
 //! Mismas garantías que la status line (reutiliza sus utilidades): JSON
 //! inválido o con forma inesperada → error sin tocar nada; copia de seguridad
@@ -30,8 +31,10 @@ pub const HOOK_EVENTS: [&str; 5] = [
     "PreToolUse",
 ];
 /// Eventos que solo actualizan la actividad: asíncronos, sin salida.
-pub const ACTIVITY_EVENTS: [&str; 3] = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
+pub const ACTIVITY_EVENTS: [&str; 2] = ["SessionStart", "UserPromptSubmit"];
 pub const ACTIVITY_TIMEOUT_SECS: u64 = 5;
+/// `PreToolUse`: síncrono pero corto (solo mira si hay que parar).
+pub const PRETOOL_TIMEOUT_SECS: u64 = 10;
 const HOOKS_KEY: &str = "hooks";
 /// Plazo que Claude Code concede al hook: la espera máxima configurable
 /// (`awayTimeoutSec` ≤ 600 s) más margen, para que el hook termine siempre
@@ -61,6 +64,13 @@ fn own_group(exe: &Path, ev: &str) -> Value {
             "command": own_hook_command(exe),
             "async": true,
             "timeout": ACTIVITY_TIMEOUT_SECS,
+        }]});
+    }
+    if ev == "PreToolUse" {
+        return json!({"hooks": [{
+            "type": "command",
+            "command": own_hook_command(exe),
+            "timeout": PRETOOL_TIMEOUT_SECS,
         }]});
     }
     json!({"hooks": [{
@@ -170,6 +180,23 @@ pub fn status(settings_path: &Path) -> Result<bool, ConfigError> {
     })
 }
 
+/// ¿Instalados pero con una forma antigua (otra ruta, versión anterior)?
+/// TOW lo usa al arrancar para actualizarlos sin pedir otra vez Conectar.
+pub fn needs_upgrade(settings_path: &Path, exe: &Path) -> bool {
+    match read_settings(settings_path) {
+        Ok(Some((_, root))) => {
+            check_shape(&root, settings_path).is_ok()
+                && HOOK_EVENTS.iter().any(|ev| {
+                    event_groups(&root, ev)
+                        .iter()
+                        .any(|g| group_handlers(g).iter().any(is_own_handler))
+                })
+                && !is_canonical(&root, exe)
+        }
+        _ => false,
+    }
+}
+
 /// Añade nuestros hooks conservando los ajenos. Idempotente.
 pub fn install(settings_path: &Path, exe: &Path) -> Result<bool, ConfigError> {
     let target = resolve_target(settings_path);
@@ -252,6 +279,33 @@ mod tests {
             "command": "\"C:/Program Files/TOW/tow.exe\" --hook", "timeout": HOOK_TIMEOUT_SECS}]})
     }
 
+    fn ours_pre() -> Value {
+        json!({"hooks": [{"type": "command",
+            "command": "\"C:/Program Files/TOW/tow.exe\" --hook", "timeout": 10}]})
+    }
+
+    #[test]
+    fn old_async_pretooluse_needs_upgrade_and_install_fixes_it() {
+        let t = TempDir::new();
+        let p = settings(&t);
+        write(&p, &json!({"hooks": {"PermissionRequest": [ours()], "Stop": [ours()],
+            "SessionStart": [ours_async()], "UserPromptSubmit": [ours_async()],
+            "PreToolUse": [ours_async()]}}).to_string());
+        assert!(needs_upgrade(&p, &exe()));
+        install(&p, &exe()).unwrap();
+        assert!(!needs_upgrade(&p, &exe()));
+        assert_eq!(read_json(&p)["hooks"]["PreToolUse"], json!([ours_pre()]));
+    }
+
+    #[test]
+    fn not_installed_does_not_need_upgrade() {
+        let t = TempDir::new();
+        let p = settings(&t);
+        assert!(!needs_upgrade(&p, &exe()));
+        write(&p, "{}");
+        assert!(!needs_upgrade(&p, &exe()));
+    }
+
     fn ours_async() -> Value {
         json!({"hooks": [{"type": "command",
             "command": "\"C:/Program Files/TOW/tow.exe\" --hook", "async": true, "timeout": 5}]})
@@ -260,7 +314,7 @@ mod tests {
     fn all_ours() -> Value {
         json!({
             "PermissionRequest": [ours()], "Stop": [ours()],
-            "SessionStart": [ours_async()], "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_async()]
+            "SessionStart": [ours_async()], "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_pre()]
         })
     }
 
@@ -313,7 +367,7 @@ mod tests {
         assert_eq!(v["hooks"]["PermissionRequest"], json!([ours()]));
         assert_eq!(
             v["hooks"]["PreToolUse"],
-            json!([foreign()["hooks"]["PreToolUse"][0], ours_async()])
+            json!([foreign()["hooks"]["PreToolUse"][0], ours_pre()])
         );
         assert_eq!(v["hooks"]["SessionStart"], json!([ours_async()]));
         let bak = p.with_file_name("settings.json.tow-backup");
@@ -354,7 +408,7 @@ mod tests {
                 {"hooks": [{"type": "command", "command": "ajeno.sh"}]},
                 ours()
             ], "PermissionRequest": [ours()], "SessionStart": [ours_async()],
-            "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_async()]}})
+            "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_pre()]}})
         );
     }
 
@@ -393,7 +447,7 @@ mod tests {
         assert_eq!(v["hooks"]["Stop"], json!([foreign()["hooks"]["Stop"][0], ours()]));
         assert_eq!(v["hooks"]["SessionStart"], json!([ours_async()]));
         assert_eq!(v["hooks"]["UserPromptSubmit"], json!([ours_async()]));
-        assert_eq!(v["hooks"]["PreToolUse"][1], ours_async());
+        assert_eq!(v["hooks"]["PreToolUse"][1], ours_pre());
         // sin duplicados al repetir
         let first = fs::read(&p).unwrap();
         install(&p, &exe()).unwrap();

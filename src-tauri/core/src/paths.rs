@@ -14,6 +14,8 @@ pub struct TowPaths {
     pub activity: PathBuf,
     /// Cola de eventos del modo «Fuera» (§9): `<id>.json` y `<id>.answer.json`.
     pub pending: PathBuf,
+    /// Petición de «Parar» desde el reloj (§11.2): `{ts}`.
+    pub stop: PathBuf,
 }
 
 impl TowPaths {
@@ -31,6 +33,7 @@ impl TowPaths {
             share: dir.join("share.json"),
             activity: dir.join("activity.json"),
             pending: dir.join("pending"),
+            stop: dir.join("stop.json"),
         }
     }
 }

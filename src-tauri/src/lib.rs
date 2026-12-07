@@ -403,6 +403,14 @@ pub fn run() {
                 // Sin servidor nadie puede contestar: fuera de modo Fuera.
                 let _ = share::update(&paths::share_path(), |c| c.away = false);
             }
+            // Hooks ya conectados pero de una versión anterior (o tras mover
+            // tow.exe): se actualizan solos, sin volver a pedir Conectar.
+            if let Ok(exe) = current_exe() {
+                let settings = paths::claude_settings_path();
+                if hooks_config::needs_upgrade(&settings, &exe) {
+                    let _ = hooks_config::install(&settings, &exe);
+                }
+            }
             setup_tray(app)?;
             Ok(())
         })

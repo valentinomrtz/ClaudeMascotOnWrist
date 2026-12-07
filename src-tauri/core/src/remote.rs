@@ -48,6 +48,12 @@ const QUESTION_MAX: usize = 500;
 const LABEL_MAX: usize = 200;
 /// Cada cuántos sondeos se vuelve a leer share.json (≈ 0,9 s).
 const CONFIG_EVERY: u32 = 3;
+/// Máximo de caracteres de una respuesta a «terminado» (§11.1).
+pub const REPLY_MAX: usize = 300;
+/// Una petición de «Parar» caduca a los 10 minutos (§11.2).
+pub const STOP_TTL_SECS: u64 = 600;
+pub const STOP_REASON: &str = "Parado desde el reloj.";
+const REPLY_PREFIX: &str = "Mensaje del usuario desde el reloj: ";
 
 // ------------------------------------------------------------ entorno
 
@@ -237,6 +243,8 @@ pub enum Answer {
     /// pregunta → label
     Answers(Map<String, Value>),
     Dismiss,
+    /// Orden para que Claude siga (respuesta a `done` con `canReply`).
+    Reply(String),
 }
 
 impl Answer {
@@ -248,6 +256,7 @@ impl Answer {
             Answer::AllowAlways => json!({"id": id, "decision": "allow_always"}),
             Answer::Answers(m) => json!({"id": id, "answers": m}),
             Answer::Dismiss => json!({"id": id, "dismiss": true}),
+            Answer::Reply(t) => json!({"id": id, "reply": t}),
         }
     }
 }
@@ -291,6 +300,17 @@ pub fn validate_answer(event: &Value, answer: &Value) -> Option<Answer> {
             }
         }
         return Some(Answer::Answers(answers.clone()));
+    }
+    if let Some(r) = obj.get("reply") {
+        if kind != "done" || event.get("canReply").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let t = r.as_str()?.trim();
+        let n = t.chars().count();
+        if n == 0 || n > REPLY_MAX || t.chars().any(char::is_control) {
+            return None;
+        }
+        return Some(Answer::Reply(t.to_string()));
     }
     if obj.get("dismiss") == Some(&Value::Bool(true)) && kind == "done" {
         return Some(Answer::Dismiss);
@@ -344,7 +364,7 @@ fn build_output(answer: &Answer, input: &Value) -> Option<Value> {
             ti.insert("answers".into(), Value::Object(a.clone()));
             json!({"behavior": "allow", "updatedInput": ti})
         }
-        Answer::Dismiss => return None,
+        Answer::Dismiss | Answer::Reply(_) => return None,
     };
     Some(permission_output(decision))
 }
@@ -430,17 +450,58 @@ fn base_event(id: &str, kind: &str, ts: u64, input: &Value) -> Map<String, Value
     m
 }
 
-/// Borra el evento y su respuesta al salir, pase lo que pase.
+/// Borra el evento y su respuesta al salir, pase lo que pase. Con `keep`,
+/// en vez de borrar el evento lo deja con ese contenido (un `done` que ya no
+/// espera respuesta sigue visible como aviso).
 struct PendingGuard {
     event: PathBuf,
     answer: PathBuf,
+    keep: Option<Vec<u8>>,
 }
 
 impl Drop for PendingGuard {
     fn drop(&mut self) {
         remove(&self.answer);
-        remove(&self.event);
+        match &self.keep {
+            Some(data) if self.event.exists() => {
+                let _ = write_atomic(&self.event, data);
+            }
+            _ => remove(&self.event),
+        }
     }
+}
+
+// ------------------------------------------------------------ parar (§11.2)
+
+/// ¿Hay una petición de «Parar» vigente? No la consume.
+pub fn stop_pending(paths: &TowPaths, now: u64) -> bool {
+    let Ok(Some(raw)) = read_limited(&paths.stop, 1024) else {
+        return false;
+    };
+    let ts = serde_json::from_slice::<Value>(&raw)
+        .ok()
+        .and_then(|v| v.get("ts").and_then(Value::as_u64));
+    matches!(ts, Some(ts) if ts <= now + 60 && now.saturating_sub(ts) <= STOP_TTL_SECS)
+}
+
+/// Consume la petición de «Parar»: la borra siempre y dice si estaba vigente.
+fn take_stop(paths: &TowPaths, now: u64) -> bool {
+    let pending = stop_pending(paths, now);
+    remove(&paths.stop);
+    pending
+}
+
+/// `POST /v1/stop`: deja la petición para el siguiente hook.
+pub fn request_stop(paths: &TowPaths, now: u64) -> io::Result<()> {
+    write_atomic(&paths.stop, json!({"ts": now}).to_string().as_bytes())
+}
+
+fn stop_output_pretool() -> Value {
+    json!({"continue": false, "stopReason": STOP_REASON})
+}
+
+fn stop_output_permission() -> Value {
+    permission_output(json!({"behavior": "deny", "message": STOP_REASON, "interrupt": true}))
 }
 
 fn away_active(paths: &TowPaths) -> Option<share::ShareConfig> {
@@ -485,6 +546,7 @@ fn permission_request(input: &Value, paths: &TowPaths, env: &dyn HookEnv) -> Opt
     let guard = PendingGuard {
         event: event_path(dir, &id),
         answer: answer_path(dir, &id),
+        keep: None,
     };
     let data = serde_json::to_vec(&event).ok()?;
     write_atomic(&guard.event, &data).ok()?;
@@ -518,22 +580,70 @@ fn permission_request(input: &Value, paths: &TowPaths, env: &dyn HookEnv) -> Opt
     }
 }
 
-fn stop(input: &Value, paths: &TowPaths, env: &dyn HookEnv) {
-    if away_active(paths).is_none() {
-        return;
-    }
-    let Some(id) = new_id() else { return };
+/// `Stop` (§9.1 y §11.1). En modo Fuera deja un `done` con `canReply` y
+/// espera hasta `awayTimeoutSec` por si el reloj manda una orden; con ella,
+/// Claude sigue (`decision:block`). Sin respuesta, el aviso queda como `done`
+/// normal. Si había una petición de «Parar», no espera.
+fn stop(input: &Value, paths: &TowPaths, env: &dyn HookEnv, stopped: bool) -> Option<Value> {
+    let cfg = away_active(paths)?;
+    let id = new_id()?;
     let now = env.now_ms() / 1000;
+    let dir = &paths.pending;
     let msg = input
         .get("last_assistant_message")
         .and_then(Value::as_str)
         .unwrap_or("");
     let mut ev = base_event(&id, "done", now, input);
     ev.insert("summary".into(), Value::from(one_line(msg, DONE_SUMMARY_MAX)));
-    if let Ok(data) = serde_json::to_vec(&Value::Object(ev)) {
-        let _ = write_atomic(&event_path(&paths.pending, &id), &data);
+    let plain = serde_json::to_vec(&Value::Object(ev.clone())).ok()?;
+    if stopped || !env.server_up(cfg.port) {
+        let _ = write_atomic(&event_path(dir, &id), &plain);
+        cleanup(dir, now);
+        return None;
     }
-    cleanup(&paths.pending, now);
+    ev.insert("canReply".into(), Value::Bool(true));
+    let event = Value::Object(ev);
+    let mut guard = PendingGuard {
+        event: event_path(dir, &id),
+        answer: answer_path(dir, &id),
+        keep: Some(plain),
+    };
+    write_atomic(&guard.event, &serde_json::to_vec(&event).ok()?).ok()?;
+    cleanup(dir, now);
+
+    let deadline = env
+        .now_ms()
+        .saturating_add(u64::from(cfg.away_timeout_sec) * 1000);
+    let mut n: u32 = 0;
+    loop {
+        match read_limited(&guard.answer, MAX_ANSWER_BYTES) {
+            Ok(Some(raw)) => {
+                let ans: Value = serde_json::from_slice(&raw).ok()?;
+                if let Some(Answer::Reply(t)) = validate_answer(&event, &ans) {
+                    guard.keep = None;
+                    return Some(json!({"decision": "block", "reason": format!("{REPLY_PREFIX}{t}")}));
+                }
+                return None;
+            }
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+        // Descartado desde el reloj: se borra y ya no se muestra.
+        if !guard.event.exists() {
+            guard.keep = None;
+            return None;
+        }
+        n = n.wrapping_add(1);
+        if n.is_multiple_of(CONFIG_EVERY)
+            && (away_active(paths).is_none() || stop_pending(paths, env.now_ms() / 1000))
+        {
+            return None;
+        }
+        if env.now_ms() >= deadline {
+            return None;
+        }
+        env.sleep(POLL);
+    }
 }
 
 fn read_input(stdin: impl Read) -> io::Result<Vec<u8>> {
@@ -562,19 +672,36 @@ pub fn run_hook_with(stdin: impl Read, mut stdout: impl Write, paths: &TowPaths,
         return;
     };
     let event = input.get("hook_event_name").and_then(Value::as_str);
-    record_activity(event, &input, paths, env);
-    // Los eventos de actividad nunca producen salida.
-    match event {
-        Some("PermissionRequest") => {
-            if let Some(out) = permission_request(&input, paths, env) {
-                if let Ok(bytes) = serde_json::to_vec(&out) {
-                    let _ = stdout.write_all(&bytes);
-                    let _ = stdout.flush();
-                }
-            }
+    let now = env.now_ms() / 1000;
+    // «Parar» desde el reloj (§11.2): lo atiende el primer hook que puede
+    // cortar a Claude (`PreToolUse` o `PermissionRequest`).
+    let stopped = match event {
+        Some("PreToolUse" | "PermissionRequest" | "Stop") => take_stop(paths, now),
+        Some("UserPromptSubmit") => {
+            remove(&paths.stop); // nueva orden del usuario: la petición vieja sobra
+            false
         }
-        Some("Stop") => stop(&input, paths, env),
-        _ => {}
+        _ => false,
+    };
+    if stopped && event != Some("Stop") {
+        let cwd = input.get("cwd").and_then(Value::as_str).unwrap_or("");
+        let _ = activity::write_activity(paths, "idle", STOP_REASON, &project_name(cwd), now);
+    } else {
+        record_activity(event, &input, paths, env);
+    }
+    let out = match event {
+        Some("PreToolUse") if stopped => Some(stop_output_pretool()),
+        Some("PermissionRequest") if stopped => Some(stop_output_permission()),
+        Some("PermissionRequest") => permission_request(&input, paths, env),
+        Some("Stop") => stop(&input, paths, env, stopped),
+        // El resto (actividad) nunca produce salida.
+        _ => None,
+    };
+    if let Some(out) = out {
+        if let Ok(bytes) = serde_json::to_vec(&out) {
+            let _ = stdout.write_all(&bytes);
+            let _ = stdout.flush();
+        }
     }
 }
 
@@ -1107,7 +1234,9 @@ mod tests {
     #[test]
     fn stop_creates_done_and_expires() {
         let (_d, p) = setup(true);
-        let env = FakeEnv::new(|_| panic!("Stop no espera"));
+        // TOW cerrado: nadie puede responder, así que el Stop no espera.
+        let mut env = FakeEnv::new(|_| panic!("Stop no espera"));
+        env.up = false;
         let input = json!({"hook_event_name": "Stop", "cwd": "/home/yo/proyecto-x",
             "last_assistant_message": format!("Hecho.\n\nResumen:\t{}", "a".repeat(400))});
         let mut out = Vec::new();
@@ -1134,7 +1263,8 @@ mod tests {
     #[test]
     fn at_most_20_done() {
         let (_d, p) = setup(true);
-        let env = FakeEnv::new(|_| {});
+        let mut env = FakeEnv::new(|_| panic!("sin servidor no espera"));
+        env.up = false;
         for i in 0..25 {
             env.now.set(env.now.get() + 1000);
             let input = json!({"hook_event_name": "Stop", "cwd": "/a", "last_assistant_message": format!("m{i}")});
@@ -1176,5 +1306,148 @@ mod tests {
         }
         let id = new_id().unwrap();
         assert!(is_valid_id(&id), "{id}");
+    }
+
+    // ------------------------------------------------------------ §11 responder y parar
+
+    fn stop_input() -> Value {
+        json!({"hook_event_name": "Stop", "cwd": "/a/proy", "last_assistant_message": "Listo"})
+    }
+
+    fn write_answer(p: &TowPaths, ans: Value) {
+        let ev = only_event(&p.pending);
+        let id = ev["id"].as_str().unwrap().to_string();
+        let mut a = ans.as_object().unwrap().clone();
+        a.insert("id".into(), Value::from(id.clone()));
+        fs::write(answer_path(&p.pending, &id), Value::Object(a).to_string()).unwrap();
+    }
+
+    #[test]
+    fn done_reply_makes_claude_continue() {
+        let (_d, p) = setup(true);
+        let p2 = p.clone();
+        let env = FakeEnv::new(move |n| {
+            if n == 1 {
+                let ev = only_event(&p2.pending);
+                assert_eq!(ev["canReply"], true);
+                write_answer(&p2, json!({"reply": "  Ejecuta los tests  "}));
+            }
+        });
+        let mut out = Vec::new();
+        run_hook_with(stop_input().to_string().as_bytes(), &mut out, &p, &env);
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v, json!({"decision": "block",
+            "reason": "Mensaje del usuario desde el reloj: Ejecuta los tests"}));
+        assert!(ids_in(&p.pending).is_empty());
+    }
+
+    #[test]
+    fn done_without_reply_stays_as_plain_done() {
+        let (_d, p) = setup(true);
+        let env = FakeEnv::new(|_| {});
+        let mut out = Vec::new();
+        run_hook_with(stop_input().to_string().as_bytes(), &mut out, &p, &env);
+        assert!(out.is_empty());
+        let ev = only_event(&p.pending);
+        assert_eq!(ev["kind"], "done");
+        assert!(ev.get("canReply").is_none());
+        assert!(!answer_path(&p.pending, ev["id"].as_str().unwrap()).exists());
+    }
+
+    #[test]
+    fn done_dismissed_while_waiting_is_removed() {
+        let (_d, p) = setup(true);
+        let p2 = p.clone();
+        let env = FakeEnv::new(move |n| {
+            if n == 2 {
+                let ev = only_event(&p2.pending);
+                fs::remove_file(event_path(&p2.pending, ev["id"].as_str().unwrap())).unwrap();
+            }
+        });
+        let mut out = Vec::new();
+        run_hook_with(stop_input().to_string().as_bytes(), &mut out, &p, &env);
+        assert!(out.is_empty());
+        assert!(ids_in(&p.pending).is_empty());
+    }
+
+    #[test]
+    fn reply_validation() {
+        let ev = json!({"id": "aaaaaaaaaaaa", "kind": "done", "canReply": true});
+        let ok = |r: Value| validate_answer(&ev, &json!({"id": "aaaaaaaaaaaa", "reply": r}));
+        assert_eq!(ok(json!("Continúa")), Some(Answer::Reply("Continúa".into())));
+        assert_eq!(ok(json!("   ")), None);
+        assert_eq!(ok(json!("a\nb")), None);
+        assert_eq!(ok(json!("x".repeat(REPLY_MAX + 1))), None);
+        assert_eq!(ok(json!(5)), None);
+        let plain = json!({"id": "aaaaaaaaaaaa", "kind": "done"});
+        assert_eq!(validate_answer(&plain, &json!({"id": "aaaaaaaaaaaa", "reply": "x"})), None);
+        let perm = json!({"id": "aaaaaaaaaaaa", "kind": "perm"});
+        assert_eq!(validate_answer(&perm, &json!({"id": "aaaaaaaaaaaa", "reply": "x"})), None);
+    }
+
+    #[test]
+    fn stop_request_cuts_next_tool_once() {
+        let (_d, p) = setup(false); // funciona también sin modo Fuera
+        let env = FakeEnv::new(|_| panic!("no espera"));
+        request_stop(&p, env.now_ms() / 1000).unwrap();
+        assert!(stop_pending(&p, env.now_ms() / 1000));
+        let input = json!({"hook_event_name": "PreToolUse", "cwd": "/a/proy",
+            "tool_name": "Bash", "tool_input": {"command": "ls"}});
+        let mut out = Vec::new();
+        run_hook_with(input.to_string().as_bytes(), &mut out, &p, &env);
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v, json!({"continue": false, "stopReason": STOP_REASON}));
+        assert!(!p.stop.exists());
+        assert_eq!(activity_of(&p).unwrap()["mood"], "idle");
+        // La siguiente herramienta ya no se corta.
+        let mut out = Vec::new();
+        run_hook_with(input.to_string().as_bytes(), &mut out, &p, &env);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn stop_request_denies_permission_with_interrupt() {
+        let (_d, p) = setup(true);
+        let env = FakeEnv::new(|_| panic!("no espera"));
+        request_stop(&p, env.now_ms() / 1000).unwrap();
+        let input = json!({"hook_event_name": "PermissionRequest", "cwd": "/a",
+            "tool_name": "Bash", "tool_input": {"command": "rm x"}});
+        let mut out = Vec::new();
+        run_hook_with(input.to_string().as_bytes(), &mut out, &p, &env);
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
+        assert_eq!(v["hookSpecificOutput"]["decision"]["interrupt"], true);
+        assert!(ids_in(&p.pending).is_empty());
+    }
+
+    #[test]
+    fn stale_or_cleared_stop_request_is_ignored() {
+        let (_d, p) = setup(false);
+        let env = FakeEnv::new(|_| {});
+        let now = env.now_ms() / 1000;
+        request_stop(&p, now - STOP_TTL_SECS - 1).unwrap();
+        assert!(!stop_pending(&p, now));
+        let pre = json!({"hook_event_name": "PreToolUse", "cwd": "/a",
+            "tool_name": "Read", "tool_input": {"file_path": "/a/x"}});
+        let mut out = Vec::new();
+        run_hook_with(pre.to_string().as_bytes(), &mut out, &p, &env);
+        assert!(out.is_empty());
+        // Un prompt nuevo del usuario anula la petición.
+        request_stop(&p, now).unwrap();
+        let ups = json!({"hook_event_name": "UserPromptSubmit", "cwd": "/a", "prompt": "hola"});
+        run_hook_with(ups.to_string().as_bytes(), &mut Vec::new(), &p, &env);
+        assert!(!p.stop.exists());
+    }
+
+    #[test]
+    fn stop_hook_after_stop_request_does_not_wait() {
+        let (_d, p) = setup(true);
+        let env = FakeEnv::new(|_| panic!("no espera"));
+        request_stop(&p, env.now_ms() / 1000).unwrap();
+        let mut out = Vec::new();
+        run_hook_with(stop_input().to_string().as_bytes(), &mut out, &p, &env);
+        assert!(out.is_empty());
+        assert!(only_event(&p.pending).get("canReply").is_none());
+        assert!(!p.stop.exists());
     }
 }

@@ -491,7 +491,7 @@ fn route(stream: &mut TcpStream, ctx: &Ctx, req: &mut Request) {
     }
     let expected = match req.path.as_str() {
         "/v1/usage" | "/v1/state" => "GET",
-        "/v1/answer" | "/v1/away" => "POST",
+        "/v1/answer" | "/v1/away" | "/v1/stop" => "POST",
         _ => return respond_error(stream, S404),
     };
     if req.method != expected {
@@ -517,10 +517,10 @@ fn route(stream: &mut TcpStream, ctx: &Ctx, req: &mut Request) {
                 Ok(b) => b,
                 Err(status) => return respond_error(stream, status),
             };
-            let result = if req.path == "/v1/answer" {
-                post_answer(&ctx.paths, &body, now_secs())
-            } else {
-                post_away(ctx, &body)
+            let result = match req.path.as_str() {
+                "/v1/answer" => post_answer(&ctx.paths, &body, now_secs()),
+                "/v1/stop" => post_stop(&ctx.paths, &body, now_secs()),
+                _ => post_away(ctx, &body),
             };
             match result {
                 Ok(()) => respond_no_content(stream),
@@ -553,6 +553,7 @@ pub fn state_json(paths: &TowPaths, now: u64) -> Value {
         "usage": usage,
         "events": events,
         "activity": activity,
+        "stopPending": remote::stop_pending(paths, now),
     })
 }
 
@@ -567,10 +568,11 @@ fn post_answer(paths: &TowPaths, body: &[u8], now: u64) -> Result<(), &'static s
         return Err(S400);
     }
     let shape_ok = matches!(
-        (obj.get("decision"), obj.get("answers"), obj.get("dismiss")),
-        (Some(Value::String(_)), None, None)
-            | (None, Some(Value::Object(_)), None)
-            | (None, None, Some(Value::Bool(true)))
+        (obj.get("decision"), obj.get("answers"), obj.get("dismiss"), obj.get("reply")),
+        (Some(Value::String(_)), None, None, None)
+            | (None, Some(Value::Object(_)), None, None)
+            | (None, None, Some(Value::Bool(true)), None)
+            | (None, None, None, Some(Value::String(_)))
     );
     if !shape_ok {
         return Err(S400);
@@ -593,6 +595,16 @@ fn post_answer(paths: &TowPaths, body: &[u8], now: u64) -> Result<(), &'static s
     }
     let data = answer.to_json(id).to_string();
     fsutil::write_atomic(&ans_path, data.as_bytes()).map_err(|_| S500)
+}
+
+/// `POST /v1/stop` con exactamente `{stop: true}` (§11.2).
+fn post_stop(paths: &TowPaths, body: &[u8], now: u64) -> Result<(), &'static str> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| S400)?;
+    let obj = v.as_object().ok_or(S400)?;
+    if obj.len() != 1 || obj.get("stop") != Some(&Value::Bool(true)) {
+        return Err(S400);
+    }
+    remote::request_stop(paths, now).map_err(|_| S500)
 }
 
 /// `POST /v1/away` con exactamente `{away: bool}`.
@@ -1061,5 +1073,30 @@ mod tests {
     fn start_requires_token() {
         let d = TempDir::new();
         assert!(start_on(lo(), "", TowPaths::in_dir(d.path()), None).is_err());
+    }
+
+    #[test]
+    fn stop_endpoint_validates_and_sets_flag() {
+        let d = TempDir::new();
+        let p = TowPaths::in_dir(d.path());
+        assert_eq!(post_stop(&p, b"{}", 100), Err(S400));
+        assert_eq!(post_stop(&p, br#"{"stop":false}"#, 100), Err(S400));
+        assert_eq!(post_stop(&p, br#"{"stop":true,"x":1}"#, 100), Err(S400));
+        assert!(state_json(&p, 100)["stopPending"] == false);
+        assert_eq!(post_stop(&p, br#"{"stop":true}"#, 100), Ok(()));
+        assert!(state_json(&p, 100)["stopPending"] == true);
+    }
+
+    #[test]
+    fn answer_accepts_reply_shape_only_for_reply_done() {
+        let d = TempDir::new();
+        let p = TowPaths::in_dir(d.path());
+        fs::create_dir_all(&p.pending).unwrap();
+        let ev = json!({"v":1,"id":"aaaaaaaaaaaa","kind":"done","ts":100,"project":"x","summary":"s","canReply":true});
+        fs::write(remote::event_path(&p.pending, "aaaaaaaaaaaa"), ev.to_string()).unwrap();
+        assert_eq!(post_answer(&p, br#"{"id":"aaaaaaaaaaaa","reply":5}"#, 100), Err(S400));
+        assert_eq!(post_answer(&p, br#"{"id":"aaaaaaaaaaaa","reply":"Continua"}"#, 100), Ok(()));
+        let a: Value = serde_json::from_slice(&fs::read(remote::answer_path(&p.pending, "aaaaaaaaaaaa")).unwrap()).unwrap();
+        assert_eq!(a, json!({"id":"aaaaaaaaaaaa","reply":"Continua"}));
     }
 }
