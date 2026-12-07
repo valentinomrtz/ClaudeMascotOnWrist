@@ -56,28 +56,27 @@ p{margin:0 0 12px}
 .st .ev{font:500 13px ui-monospace,Consolas,monospace;color:var(--s)}
 .st p{font-size:14px;color:var(--mut);margin:6px 0 0}
 .foot{color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
-/* crab motion */
-.legs path{transform-box:fill-box;transform-origin:top center}
-.m-chill .body{animation:breathe 3.2s ease-in-out infinite}
-.m-chill .zz{animation:float 2.6s ease-in-out infinite}
-.m-work .clawL{animation:tapL .32s steps(2) infinite}.m-work .clawR{animation:tapR .32s steps(2) infinite .16s}
-.m-work .legs path{animation:wig .5s ease-in-out infinite alternate}
-.m-ask .clawR{animation:wave .9s ease-in-out infinite;transform-box:fill-box;transform-origin:20% 100%}
-.m-ask .bang{animation:pop 1s ease-in-out infinite}
-.m-done .crabg{animation:hop .7s cubic-bezier(.3,.7,.4,1) infinite}
-.m-done .conf rect{animation:fall 1.4s linear infinite}
-.m-think .dots3 circle{animation:blink 1.2s infinite}.m-think .dots3 circle:nth-child(2){animation-delay:.2s}.m-think .dots3 circle:nth-child(3){animation-delay:.4s}
-.m-think .eyes{animation:look 2.4s steps(1) infinite}
-@keyframes breathe{50%{transform:translateY(1.5px) scaleY(.97)}}
-@keyframes float{0%{opacity:0;transform:translate(0,4px)}40%{opacity:1}100%{opacity:0;transform:translate(6px,-10px)}}
-@keyframes tapL{50%{transform:translateY(3px)}}@keyframes tapR{50%{transform:translateY(3px)}}
-@keyframes wig{to{transform:rotate(8deg)}}
-@keyframes wave{50%{transform:rotate(-18deg)}}
-@keyframes pop{50%{transform:translateY(-3px)}}
-@keyframes hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px)}}
-@keyframes fall{0%{transform:translateY(-14px);opacity:0}20%{opacity:1}100%{transform:translateY(26px);opacity:0}}
-@keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
-@keyframes look{0%{transform:translateX(0)}50%{transform:translateX(2px)}}
+/* Crab art and motions adapted from crab-buddy (MIT, (c) 2026 pvjbuilds): https://github.com/pvjbuilds/crab-buddy */
+.crab{width:66%;height:auto;overflow:visible;shape-rendering:crispEdges}
+.cb g{transform-box:fill-box}
+@keyframes cb-bob{50%{transform:translateY(1px)}}@keyframes cb-st{50%{transform:translateY(-1px)}}
+@keyframes cb-bl{50%{opacity:.15}}@keyframes cb-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes cb-look{30%{transform:translateX(-1px)}60%{transform:translateX(1px)}}@keyframes cb-sway{50%{transform:rotate(-4deg)}}
+@keyframes cb-scan{50%{transform:translateX(1px)}}@keyframes cb-mag{50%{transform:translate(-2px,1px)}}
+@keyframes cb-arm{50%{transform:translateY(-3px)}}@keyframes cb-up{50%{transform:translateY(-4px)}}
+@keyframes cb-jump{0%,100%{transform:translateY(0)}40%{transform:translateY(-5px)}}
+@keyframes cb-wave{50%{transform:skewY(-14deg) scaleX(.85)}}
+@keyframes cb-zz{0%{opacity:0;transform:translate(0,0)}30%{opacity:1}100%{opacity:0;transform:translate(4px,-7px)}}
+.cb-doze .cb-bd{animation:cb-bob 4s ease-in-out infinite}.cb-z{font:7px Silkscreen,sans-serif;fill:#9A9890;animation:cb-zz 3s ease-out infinite}
+.cb-think .cb-ey{animation:cb-look 2s ease-in-out infinite}.cb-think .cb-all{transform-origin:50% 100%;animation:cb-sway 2s ease-in-out infinite}
+.cb-read .cb-ey{animation:cb-scan 1.2s ease-in-out infinite}.cb-read .cb-pr{animation:cb-mag 1.2s ease-in-out infinite}
+.cb-type .cb-ey{transform:translateX(-1px)}.cb-type .cb-ar{animation:cb-st .25s ease-in-out infinite}.cb-type .cb-cu{animation:cb-bl .8s steps(1) infinite}
+.cb-walk .cb-la{animation:cb-st .4s ease-in-out infinite}.cb-walk .cb-lb{animation:cb-st .4s ease-in-out infinite -.2s}
+.cb-test .cb-ar{animation:cb-arm 1s ease-in-out infinite}.cb-test .cb-pr{animation:cb-bl .5s ease-in-out infinite}
+.cb-git .cb-fl{transform-origin:0 50%;animation:cb-wave .5s ease-in-out infinite}
+.cb-ask .cb-pr{animation:cb-bl 1s ease-in-out infinite}.cb-ask .cb-ar{animation:cb-up .5s ease-in-out infinite}
+.cb-done .cb-all{animation:cb-jump .8s cubic-bezier(.3,.7,.4,1) infinite}.cb-done .cb-ar{transform:translateY(-4px)}
+.cb-done .cb-pr rect{animation:cb-bl 1.4s linear infinite}
 @media(max-width:900px){.first{grid-template-columns:minmax(0,1fr)}.map{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.map{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}.pages{scroll-behavior:auto}}
@@ -100,9 +99,12 @@ p{margin:0 0 12px}
     <h1>Tu agente vive en la muñeca</h1>
     <p class="lead">Maqueta de la cara principal: la mascota cangrejo te dice si está de chill o en qué está trabajando, y te pide permiso ahí mismo. Desliza a la derecha para ver tu uso de sesión y semana.</p>
     <div class="tabs" role="group" aria-label="Estado de la mascota">
-      <button class="tab" data-m="chill">Chilling</button>
+      <button class="tab" data-m="doze">Chilling</button>
       <button class="tab" data-m="think">Pensando</button>
-      <button class="tab" data-m="work">Trabajando</button>
+      <button class="tab" data-m="read">Leyendo</button>
+      <button class="tab" data-m="type">Editando</button>
+      <button class="tab" data-m="test">Tests</button>
+      <button class="tab" data-m="git">Git</button>
       <button class="tab" data-m="ask">Permiso</button>
       <button class="tab" data-m="done">Terminado</button>
     </div>
@@ -113,47 +115,53 @@ p{margin:0 0 12px}
 <section class="band" style="background:var(--panel)"><div class="wrap">
   <h2>Qué hace mover al cangrejo</h2>
   <div class="map">
-    <div class="st"><h3>Chilling</h3><div class="ev">Stop · SessionStart</div><p>Terminó o aún no le has pedido nada. Se relaja con sus gafas.</p></div>
-    <div class="st"><h3>Pensando → Trabajando</h3><div class="ev">UserPromptSubmit · PreToolUse</div><p>Al enviar un mensaje piensa; con cada herramienta cambia el texto: «Editando page.js», «Ejecutando npm test».</p></div>
+    <div class="st"><h3>Chilling</h3><div class="ev">Stop · SessionStart</div><p>Terminó o aún no le has pedido nada. Ojos cerrados y una «z».</p></div>
+    <div class="st"><h3>Pensando → Trabajando</h3><div class="ev">UserPromptSubmit · PreToolUse</div><p>Al enviar un mensaje piensa; con cada herramienta cambia de animación: leer, editar, tests, git.</p></div>
     <div class="st"><h3>Permiso</h3><div class="ev">PermissionRequest</div><p>Levanta la pinza y muestra el comando con Permitir y Denegar en la misma cara.</p></div>
     <div class="st"><h3>Terminado</h3><div class="ev">Stop</div><p>Salta de alegría unos segundos con el resumen y vuelve a chill.</p></div>
   </div>
   <p style="color:var(--mut);font-size:14px;margin-top:14px">Todo con hooks oficiales de Claude Code. Al reloj solo llegan el nombre de la herramienta, el fichero o el comando y la carpeta del proyecto: nunca tus mensajes.</p>
 </div></section>
 
-<section class="band foot"><div class="wrap">Maqueta interactiva con datos de ejemplo. El cangrejo es un diseño propio de ejemplo; no es la mascota oficial de Anthropic. No afiliado con Anthropic.</div></section>
+<section class="band foot"><div class="wrap">Maqueta interactiva con datos de ejemplo. Cangrejo y animaciones adaptados de crab-buddy (licencia MIT, © 2026 pvjbuilds), inspirado en el de la pantalla de bienvenida de Claude Code. No afiliado con Anthropic.</div></section>
 
 <script>
 {
 const pages=document.getElementById('pages'),pet=document.getElementById('pet'),usage=document.getElementById('usage'),note=document.getElementById('note');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const C='#D97757',D='#A9543A',E='#1a0d08';
+const O='#D97757',I='#1F1E1D',G='#8E929A',B='#7A4A26';
+const r=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const g=(c,b)=>`<g class="${c}">${b}</g>`;
+// [prop sobre/junto al cuerpo, objeto al lado, altura del brazo derecho]
+const LOOK={
+  doze:['',''],think:['',''],
+  read:[r(25,6,4,1,G)+r(24,7,1,3,G)+r(29,7,1,3,G)+r(25,10,4,1,G)+r(25,7,4,3,'rgba(169,214,245,.6)')+r(24,11,2,3,B),'',10],
+  type:['',r(-6,11,8,8,'#2C2C2A')+g('cb-cu',r(-4,13,3,1,'#6B8AFD'))+r(-6,19,10,1,'#B4B2A9')+r(-6,20,10,1,B)+r(-5,21,1,5,B)+r(2,21,1,5,B)],
+  test:[r(12,3,2,2,'#1D9E75')+r(14,5,2,2,'#1D9E75')+r(16,3,2,2,'#1D9E75')+r(18,1,2,2,'#1D9E75')],
+  git:[r(26,2,1,12,G)+g('cb-fl',r(27,2,4,3,'#1D9E75'))],
+  ask:[r(13,1,4,1,'#378ADD')+r(17,2,1,2,'#378ADD')+r(15,4,2,1,'#378ADD')+r(15,5,1,2,'#378ADD')+r(15,8,1,1,'#378ADD'),'',10],
+  done:[r(6,2,2,2,'#1D9E75')+r(12,0,2,2,'#F5C542')+r(19,2,2,2,'#378ADD')+r(24,1,2,2,'#D4537E')]
+};
 function crab(m){
-  const extra={
-    chill:`<g class="shades"><rect x="38" y="24" width="10" height="5" fill="#111"/><rect x="52" y="24" width="10" height="5" fill="#111"/><rect x="48" y="25" width="4" height="2" fill="#111"/></g><g class="zz" fill="#9db4ff" font-family="Silkscreen,monospace" font-size="8"><text x="70" y="18">z</text><text x="76" y="10">Z</text></g>`,
-    think:`<g class="dots3" fill="#ddd"><circle cx="70" cy="14" r="2"/><circle cx="77" cy="10" r="2.4"/><circle cx="85" cy="6" r="2.8"/></g>`,
-    work:`<g><rect x="34" y="58" width="32" height="12" rx="1" fill="#2a2a2a"/><rect x="36" y="56" width="28" height="3" fill="#3a3a3a"/><rect x="38" y="60" width="24" height="1.5" fill="#6B8AFD"/><rect x="38" y="63" width="16" height="1.5" fill="#6B8AFD" opacity=".6"/></g>`,
-    ask:`<g class="bang"><rect x="74" y="2" width="12" height="15" rx="3" fill="#E5534B"/><rect x="79" y="5" width="2" height="6" fill="#fff"/><rect x="79" y="13" width="2" height="2" fill="#fff"/></g>`,
-    done:`<g class="conf"><rect x="16" y="8" width="3" height="3" fill="#6B8AFD"/><rect x="30" y="2" width="3" height="3" fill="#3DBE7A" style="animation-delay:.3s"/><rect x="70" y="4" width="3" height="3" fill="#F2C14E" style="animation-delay:.6s"/><rect x="84" y="10" width="3" height="3" fill="#6B8AFD" style="animation-delay:.9s"/></g>`
-  }[m];
-  const eyes=m==='chill'?'':`<g class="eyes"><rect x="41" y="23" width="4" height="5" fill="${E}"/><rect x="55" y="23" width="4" height="5" fill="${E}"/><rect x="42" y="24" width="1.5" height="1.5" fill="#fff"/><rect x="56" y="24" width="1.5" height="1.5" fill="#fff"/></g>`;
-  const mouth=m==='done'?`<rect x="46" y="38" width="8" height="3" fill="${E}"/><rect x="47" y="41" width="6" height="2" fill="#7a2c1d"/>`:m==='ask'?`<rect x="48" y="38" width="4" height="4" fill="${E}"/>`:`<rect x="46" y="39" width="8" height="2" fill="${E}"/>`;
-  return `<svg class="crab m-${m}" viewBox="0 0 100 74" aria-hidden="true"><g class="crabg">
-    <g class="legs" fill="${D}"><path d="M24 46h-10v3h10z"/><path d="M24 52h-12v3h12z"/><path d="M76 46h10v3H76z"/><path d="M76 52h12v3H76z"/></g>
-    <g class="clawL"><rect x="12" y="30" width="6" height="12" fill="${D}"/><path d="M6 18h16v10h-6v-4h-4v4H6z" fill="${C}"/></g>
-    <g class="clawR"><rect x="82" y="30" width="6" height="12" fill="${D}"/><path d="M78 18h16v10h-6v-4h-4v4h-6z" fill="${C}"/></g>
-    <g class="body"><rect x="38" y="12" width="4" height="10" fill="${D}"/><rect x="58" y="12" width="4" height="10" fill="${D}"/>
-    <path d="M28 30h44v6h4v12h-4v4H28v-4h-4V36h4z" fill="${C}"/><rect x="30" y="30" width="40" height="3" fill="#E89A7E"/>
-    <rect x="36" y="20" width="28" height="14" fill="${C}"/>${eyes}${mouth}</g>${extra}</g></svg>`;
+  const [prop='',beside='',armY=14]=LOOK[m]||[];
+  const eyes=m==='doze'?r(9,14,2,1,I)+r(19,14,2,1,I):r(9,12,2,2,I)+r(19,12,2,2,I);
+  const z=m==='doze'?'<text class="cb-z" x="24" y="8">z</text>':'';
+  const walk=m==='type'||m==='test'?' cb-walk':'';
+  return `<svg class="crab" viewBox="-6 -2 38 30" aria-hidden="true"><g class="cb cb-${m}${walk}">${beside}`+
+    `<g class="cb-all"><g class="cb-bd">${r(7,10,16,12,O)+r(3,14,4,4,O)}${g('cb-ey',eyes)}${g('cb-ar',r(23,armY,4,4,O))}${g('cb-pr',prop)}</g>`+
+    `${g('cb-la',r(7,22,2,4,O)+r(17,22,2,4,O))}${g('cb-lb',r(11,22,2,4,O)+r(21,22,2,4,O))}</g>${z}</g></svg>`;
 }
 const M={
-  chill:{st:'CHILLING',sub:'Sin tareas · hace 12 min',col:'#9db4ff',note:['Chilling','No está trabajando. Respira despacio y echa una siesta con gafas.']},
+  doze:{st:'CHILLING',sub:'Sin tareas · hace 12 min',col:'#9db4ff',note:['Chilling','No hay ninguna tarea en marcha. Ojos cerrados y una «z» de vez en cuando.']},
   think:{st:'PENSANDO',sub:'tow-repo',col:'#ddd',note:['Pensando','Acabas de mandar un mensaje y aún no ha usado ninguna herramienta.']},
-  work:{st:'TRABAJANDO',sub:'Ejecutando npm test · tow-repo',col:C,note:['Trabajando','Teclea en su portátil. El texto cambia con cada herramienta: editar, leer, ejecutar, buscar.']},
-  ask:{st:'¿PERMISO?',sub:'tow-repo · Bash',col:'#ff8a80',note:['Permiso en la cara principal','Sin cambiar de pantalla: comando y botones bajo la mascota. Vibra al llegar.']},
-  done:{st:'¡LISTO!',sub:'Tests en verde (108)',col:'#3DBE7A',note:['Terminado','Celebra unos segundos con el resumen del último mensaje y vuelve a chill.']}
+  read:{st:'LEYENDO',sub:'page/index.js · tow-repo',col:'#a9d6f5',note:['Leyendo','Read, Grep o Glob: lupa en la pinza y ojos que recorren el texto.']},
+  type:{st:'EDITANDO',sub:'shared/remote.js · tow-repo',col:O,note:['Editando','Edit o Write: teclea en su portátil.']},
+  test:{st:'TESTS',sub:'npm test · tow-repo',col:'#3DBE7A',note:['Tests','Bash con npm test, pytest, cargo test…: el ✓ verde parpadea; si fallan, se vuelve rojo.']},
+  git:{st:'GIT PUSH',sub:'claude/great-maxwell · tow-repo',col:'#1D9E75',note:['Git','git commit o push: ondea su bandera.']},
+  ask:{st:'¿PERMISO?',sub:'tow-repo · Bash',col:'#6ea8ff',note:['Permiso en la cara principal','Levanta la pinza con un «?» y vibra. Comando y botones aparecen bajo la mascota.']},
+  done:{st:'¡LISTO!',sub:'Tests en verde (108)',col:'#3DBE7A',note:['Terminado','Salta con confeti unos segundos y vuelve a chill.']}
 };
-let mode='work',flash='';
+let mode='type',flash='';
 function renderPet(){
   const m=M[mode];
   pet.innerHTML=crab(mode)+(flash?`<div class="status" style="color:${flash==='DENEGADO'?'#ff8a80':'#3DBE7A'}">${esc(flash)}</div><div class="sub">Enviado a Claude Code</div>`:
@@ -166,7 +174,7 @@ const arc=(r,p,c)=>{const L=2*Math.PI*r;return `<circle cx="50" cy="50" r="${r}"
 usage.innerHTML=`<svg class="edge" viewBox="0 0 100 100" aria-hidden="true">${arc(47,41,'#6B8AFD')}${arc(42,24,'#D97757')}</svg>
   <div class="big">24 %</div><div class="lbl" style="color:#D97757">Sesión · reinicio 13:05</div>
   <div class="k" style="margin-top:6px"><span style="color:#6B8AFD;font-weight:600">Semana 41 %</span> · jue 18:40</div>`;
-pet.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;flash=b.dataset.a;renderPet();setTimeout(()=>{flash='';mode='work';renderPet()},1400)});
+pet.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;flash=b.dataset.a;renderPet();setTimeout(()=>{flash='';mode='type';renderPet()},1400)});
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{mode=t.dataset.m;flash='';renderPet();go(1)}));
 function go(i){pages.scrollTo({left:i*pages.clientWidth,behavior:'smooth'})}
 document.getElementById('toUsage').onclick=()=>go(0);
