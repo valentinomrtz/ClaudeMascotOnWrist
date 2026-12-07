@@ -1,5 +1,6 @@
 //! `tow.exe --hook` (contrato §9.1): modo «Fuera». Claude Code ejecuta este
-//! hook en `PermissionRequest` y `Stop`. Si el modo Fuera está activo, el
+//! hook en `PermissionRequest` y `Stop` (y, solo para la actividad de la
+//! mascota de §10.1, en `SessionStart`, `UserPromptSubmit` y `PreToolUse`). Si el modo Fuera está activo, el
 //! evento se deja en `pending/<id>.json` para que el reloj lo vea y conteste
 //! (`pending/<id>.answer.json`, que escribe el servidor de `share.rs`).
 //!
@@ -18,6 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
+use crate::activity::{self, clip, one_line};
 use crate::fsutil::{read_limited, write_atomic};
 use crate::paths::TowPaths;
 use crate::share;
@@ -349,16 +351,6 @@ fn build_output(answer: &Answer, input: &Value) -> Option<Value> {
 
 // ------------------------------------------------------------ eventos
 
-/// Recorta a `max` caracteres; si corta, el último es `…`.
-fn clip(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
 /// Nombre de la carpeta de `cwd` (nunca la ruta completa).
 pub fn project_name(cwd: &str) -> String {
     let trimmed = cwd.trim_end_matches(['/', '\\']);
@@ -526,11 +518,6 @@ fn permission_request(input: &Value, paths: &TowPaths, env: &dyn HookEnv) -> Opt
     }
 }
 
-/// Una sola línea (espacios colapsados) y recortado.
-fn one_line(s: &str, max: usize) -> String {
-    clip(&s.split_whitespace().collect::<Vec<_>>().join(" "), max)
-}
-
 fn stop(input: &Value, paths: &TowPaths, env: &dyn HookEnv) {
     if away_active(paths).is_none() {
         return;
@@ -567,14 +554,17 @@ pub fn run_hook(stdin: impl Read, stdout: impl Write, paths: &TowPaths) {
 /// objeto JSON de la decisión, sin nada más.
 pub fn run_hook_with(stdin: impl Read, mut stdout: impl Write, paths: &TowPaths, env: &dyn HookEnv) {
     let Ok(raw) = read_input(stdin) else { return };
-    // Comprobación barata antes de parsear: si no hay modo Fuera, nada.
-    if away_active(paths).is_none() {
+    // Comprobación barata antes de parsear: sin compartir activado, nada.
+    if !share::load(&paths.share).enabled {
         return;
     }
     let Ok(input) = serde_json::from_slice::<Value>(&raw) else {
         return;
     };
-    match input.get("hook_event_name").and_then(Value::as_str) {
+    let event = input.get("hook_event_name").and_then(Value::as_str);
+    record_activity(event, &input, paths, env);
+    // Los eventos de actividad nunca producen salida.
+    match event {
         Some("PermissionRequest") => {
             if let Some(out) = permission_request(&input, paths, env) {
                 if let Ok(bytes) = serde_json::to_vec(&out) {
@@ -586,6 +576,33 @@ pub fn run_hook_with(stdin: impl Read, mut stdout: impl Write, paths: &TowPaths,
         Some("Stop") => stop(&input, paths, env),
         _ => {}
     }
+}
+
+/// §10.1: actualiza `activity.json` (solo con `share.enabled`, ya
+/// comprobado). Los errores se ignoran.
+fn record_activity(event: Option<&str>, input: &Value, paths: &TowPaths, env: &dyn HookEnv) {
+    let (mood, label) = match event {
+        Some("SessionStart") => ("idle", "Sesión iniciada".to_string()),
+        Some("UserPromptSubmit") => ("think", "Pensando".to_string()),
+        Some("PermissionRequest") => ("ask", "Esperando respuesta".to_string()),
+        Some("Stop") => {
+            let msg = input
+                .get("last_assistant_message")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            ("done", one_line(msg, activity::DONE_LABEL_MAX))
+        }
+        Some("PreToolUse") => {
+            let Some(tool) = input.get("tool_name").and_then(Value::as_str) else {
+                return;
+            };
+            let empty = Value::Null;
+            activity::classify(tool, input.get("tool_input").unwrap_or(&empty))
+        }
+        _ => return,
+    };
+    let cwd = input.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let _ = activity::write_activity(paths, mood, &label, &project_name(cwd), env.now_ms() / 1000);
 }
 
 /// Para depurar: ¿qué ids hay en la cola? (solo tests)
@@ -993,6 +1010,98 @@ mod tests {
         assert_eq!(project_name("C:/a/b\\c"), "c");
         assert_eq!(project_name("solo"), "solo");
         assert_eq!(project_name(""), "");
+    }
+
+    // ------------------------------------------------------------ §10.1 actividad
+
+    fn activity_of(p: &TowPaths) -> Option<Value> {
+        serde_json::from_slice(&fs::read(&p.activity).ok()?).ok()
+    }
+
+    fn run_silent(p: &TowPaths, input: Value) {
+        let env = FakeEnv::new(|_| panic!("la actividad no espera"));
+        let mut out = Vec::new();
+        run_hook_with(input.to_string().as_bytes(), &mut out, p, &env);
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+        assert!(!p.pending.exists() || ids_in(&p.pending).is_empty());
+    }
+
+    #[test]
+    fn activity_events_write_without_away_and_no_output() {
+        let (_d, p) = setup(false);
+        let cwd = "C:\\u\\proj";
+        run_silent(&p, json!({"hook_event_name":"SessionStart","cwd":cwd}));
+        let a = activity_of(&p).unwrap();
+        assert_eq!((a["mood"].as_str(), a["project"].as_str(), a["v"].as_u64()), (Some("idle"), Some("proj"), Some(1)));
+        assert_eq!(a["ts"], 1_800_000_000u64);
+        run_silent(&p, json!({"hook_event_name":"UserPromptSubmit","cwd":cwd,"prompt":"MI PROMPT SECRETO"}));
+        let a = activity_of(&p).unwrap();
+        assert_eq!((a["mood"].as_str(), a["label"].as_str()), (Some("think"), Some("Pensando")));
+        assert!(!a.to_string().contains("SECRETO"));
+        run_silent(&p, json!({"hook_event_name":"PreToolUse","cwd":cwd,"tool_name":"Edit",
+            "tool_input":{"file_path":"C:\\u\\proj\\src\\a.rs","new_string":"CONTENIDO"}}));
+        let a = activity_of(&p).unwrap();
+        assert_eq!((a["mood"].as_str(), a["label"].as_str()), (Some("type"), Some("Editando a.rs")));
+        assert!(!a.to_string().contains("CONTENIDO") && !a.to_string().contains("src"));
+        run_silent(&p, json!({"hook_event_name":"Stop","cwd":cwd,"last_assistant_message":format!("Listo\n{}", "z".repeat(300))}));
+        let a = activity_of(&p).unwrap();
+        assert_eq!(a["mood"], "done");
+        assert_eq!(a["label"].as_str().unwrap().chars().count(), 120);
+    }
+
+    #[test]
+    fn activity_only_when_share_enabled() {
+        let d = TempDir::new();
+        let p = TowPaths::in_dir(d.path());
+        // sin share.json
+        run_silent(&p, json!({"hook_event_name":"UserPromptSubmit","cwd":"/a"}));
+        assert!(!p.activity.exists());
+        // con share.json desactivado
+        let cfg = ShareConfig { enabled: false, token: "ABCD2345".into(), away: true, ..ShareConfig::default() };
+        share::save(&p.share, &cfg).unwrap();
+        run_silent(&p, json!({"hook_event_name":"PreToolUse","cwd":"/a","tool_name":"Read","tool_input":{}}));
+        run_silent(&p, json!({"hook_event_name":"Stop","cwd":"/a"}));
+        assert!(!p.activity.exists());
+        assert!(!p.pending.exists());
+    }
+
+    #[test]
+    fn pretooluse_bad_input_never_fails_or_outputs() {
+        let (_d, p) = setup(true);
+        run_silent(&p, json!({"hook_event_name":"PreToolUse"}));
+        assert!(activity_of(&p).is_none());
+        run_silent(&p, json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":"x"}));
+        assert_eq!(activity_of(&p).unwrap()["mood"], "run");
+        // actividad ilegible/directorio ausente: sin pánico
+        let mut out = Vec::new();
+        run_hook_with(&b"{no json"[..], &mut out, &p, &FakeEnv::new(|_| {}));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn permission_request_marks_ask_and_keeps_flow() {
+        // sin away: actividad ask y sin salida ni cola
+        let (_d, p) = setup(false);
+        run_silent(&p, bash_input());
+        assert_eq!(activity_of(&p).unwrap()["mood"], "ask");
+        // con away: mismo comportamiento de §9 (evento perm y respuesta)
+        let (_d, p) = setup(true);
+        let out = run_answering(&p, &bash_input(), |id| Some(json!({"id": id, "decision": "allow"})), |ev| {
+            assert_eq!(ev["kind"], "perm");
+        });
+        assert!(out.contains("\"behavior\":\"allow\""));
+        assert_eq!(activity_of(&p).unwrap()["mood"], "ask");
+    }
+
+    #[test]
+    fn stop_with_away_writes_done_event_and_activity() {
+        let (_d, p) = setup(true);
+        run_hook_with(
+            json!({"hook_event_name":"Stop","cwd":"/a/b","last_assistant_message":"ok"}).to_string().as_bytes(),
+            &mut Vec::new(), &p, &FakeEnv::new(|_| {}),
+        );
+        assert_eq!(only_event(&p.pending)["kind"], "done");
+        assert_eq!(activity_of(&p).unwrap()["label"], "ok");
     }
 
     #[test]

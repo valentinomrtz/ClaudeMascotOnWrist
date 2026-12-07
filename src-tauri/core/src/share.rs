@@ -1,7 +1,7 @@
 //! Compartir con el reloj: servidor HTTP mínimo en la LAN (§8, ampliado en §9.2).
 //! Rutas (todas con `Authorization: Bearer <token>`):
 //! - `GET /v1/usage`: `usage.json` tal cual.
-//! - `GET /v1/state`: modo Fuera, uso y eventos pendientes.
+//! - `GET /v1/state`: modo Fuera, uso, eventos pendientes y actividad.
 //! - `POST /v1/answer`: respuesta del reloj a un evento pendiente.
 //! - `POST /v1/away`: activa o desactiva el modo Fuera.
 //!
@@ -35,6 +35,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_CONNS: usize = 4;
 const POLL: Duration = Duration::from_millis(100);
 const MAX_USAGE_BYTES: u64 = 64 * 1024;
+const MAX_ACTIVITY_BYTES: u64 = 4 * 1024;
 const MAX_CONFIG_BYTES: u64 = 4 * 1024;
 const UNAUTHORIZED_DELAY: Duration = Duration::from_millis(300);
 /// Anti fuerza bruta: `LOCK_FAILS` tokens incorrectos en `LOCK_WINDOW`
@@ -539,12 +540,19 @@ pub fn state_json(paths: &TowPaths, now: u64) -> Value {
         .filter(Value::is_object)
         .unwrap_or(Value::Null);
     let events = remote::list_pending(&paths.pending, now, cfg.away_timeout_sec);
+    let activity = fsutil::read_limited(&paths.activity, MAX_ACTIVITY_BYTES)
+        .ok()
+        .flatten()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(Value::is_object)
+        .unwrap_or(Value::Null);
     json!({
         "v": 1,
         "away": cfg.away,
         "awayTimeoutSec": cfg.away_timeout_sec,
         "usage": usage,
         "events": events,
+        "activity": activity,
     })
 }
 
@@ -859,6 +867,20 @@ mod tests {
         assert_eq!(v["usage"], json!({"v":1,"x":42}));
         let ids: Vec<&str> = v["events"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["bbbbbbbbbbbb", "aaaaaaaaaaaa", "eeeeeeeeeeee"]);
+    }
+
+    #[test]
+    fn state_includes_activity() {
+        let e = setup_env(false, None);
+        let v = body_of(&get_path(e.h.local_addr(), "/v1/state", Some(AUTH)));
+        assert!(v["activity"].is_null());
+        let act = json!({"v":1,"mood":"read","label":"Leyendo a.rs","project":"p","ts":5});
+        fs::write(&e.paths.activity, act.to_string()).unwrap();
+        let v = body_of(&get_path(e.h.local_addr(), "/v1/state", Some(AUTH)));
+        assert_eq!(v["activity"], act);
+        fs::write(&e.paths.activity, b"[1]").unwrap();
+        let v = body_of(&get_path(e.h.local_addr(), "/v1/state", Some(AUTH)));
+        assert!(v["activity"].is_null());
     }
 
     #[test]

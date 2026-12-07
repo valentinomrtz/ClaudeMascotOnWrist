@@ -1,7 +1,10 @@
-//! Instalación de los hooks del modo «Fuera» (§9.3) en `settings.json` de
-//! Claude Code: `hooks.PermissionRequest` y `hooks.Stop` reciben una entrada
+//! Instalación de los hooks del modo «Fuera» (§9.3) y de actividad (§10.1) en
+//! `settings.json` de Claude Code: `hooks.PermissionRequest` y `hooks.Stop`
+//! (síncronos) reciben una entrada
 //! `{"hooks":[{"type":"command","command":"\"<exe>\" --hook","timeout":N}]}`
-//! sin `matcher`.
+//! y `SessionStart`, `UserPromptSubmit` y `PreToolUse` la misma con
+//! `"async":true,"timeout":5`; sin `matcher`. Instalar completa lo que falte
+//! (migración desde la versión de solo dos eventos).
 //!
 //! Mismas garantías que la status line (reutiliza sus utilidades): JSON
 //! inválido o con forma inesperada → error sin tocar nada; copia de seguridad
@@ -19,7 +22,16 @@ use crate::statusline_config::{
     serialize_settings, ConfigError,
 };
 
-pub const HOOK_EVENTS: [&str; 2] = ["PermissionRequest", "Stop"];
+pub const HOOK_EVENTS: [&str; 5] = [
+    "PermissionRequest",
+    "Stop",
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+];
+/// Eventos que solo actualizan la actividad: asíncronos, sin salida.
+pub const ACTIVITY_EVENTS: [&str; 3] = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
+pub const ACTIVITY_TIMEOUT_SECS: u64 = 5;
 const HOOKS_KEY: &str = "hooks";
 /// Plazo que Claude Code concede al hook: la espera máxima configurable
 /// (`awayTimeoutSec` ≤ 600 s) más margen, para que el hook termine siempre
@@ -42,7 +54,15 @@ fn is_own_handler(h: &Value) -> bool {
         .is_some_and(is_own_hook_command)
 }
 
-fn own_group(exe: &Path) -> Value {
+fn own_group(exe: &Path, ev: &str) -> Value {
+    if ACTIVITY_EVENTS.contains(&ev) {
+        return json!({"hooks": [{
+            "type": "command",
+            "command": own_hook_command(exe),
+            "async": true,
+            "timeout": ACTIVITY_TIMEOUT_SECS,
+        }]});
+    }
     json!({"hooks": [{
         "type": "command",
         "command": own_hook_command(exe),
@@ -96,8 +116,8 @@ fn installed_in(root: &Map<String, Value>) -> bool {
 
 /// Ya está exactamente como lo dejaría `install` (para no reescribir).
 fn is_canonical(root: &Map<String, Value>, exe: &Path) -> bool {
-    let want = own_group(exe);
     HOOK_EVENTS.iter().all(|ev| {
+        let want = own_group(exe, ev);
         let groups = event_groups(root, ev);
         let own: usize = groups
             .iter()
@@ -118,6 +138,7 @@ fn strip_own(root: &mut Map<String, Value>) -> bool {
         let Some(Value::Array(groups)) = hooks.get_mut(ev) else {
             continue;
         };
+        let mut ev_changed = false;
         groups.retain_mut(|g| {
             let Some(Value::Array(hs)) = g.get_mut("hooks") else {
                 return true;
@@ -128,9 +149,10 @@ fn strip_own(root: &mut Map<String, Value>) -> bool {
                 return true;
             }
             changed = true;
+            ev_changed = true;
             !hs.is_empty()
         });
-        if changed && groups.is_empty() {
+        if ev_changed && groups.is_empty() {
             hooks.shift_remove(ev);
         }
     }
@@ -175,7 +197,7 @@ pub fn install(settings_path: &Path, exe: &Path) -> Result<bool, ConfigError> {
             .entry(ev)
             .or_insert_with(|| Value::Array(Vec::new()))
         {
-            groups.push(own_group(exe));
+            groups.push(own_group(exe, ev));
         }
     }
     if let Some(raw) = &raw {
@@ -230,6 +252,18 @@ mod tests {
             "command": "\"C:/Program Files/TOW/tow.exe\" --hook", "timeout": HOOK_TIMEOUT_SECS}]})
     }
 
+    fn ours_async() -> Value {
+        json!({"hooks": [{"type": "command",
+            "command": "\"C:/Program Files/TOW/tow.exe\" --hook", "async": true, "timeout": 5}]})
+    }
+
+    fn all_ours() -> Value {
+        json!({
+            "PermissionRequest": [ours()], "Stop": [ours()],
+            "SessionStart": [ours_async()], "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_async()]
+        })
+    }
+
     fn foreign() -> Value {
         json!({
             "model": "opus",
@@ -258,7 +292,7 @@ mod tests {
         let p = settings(&t);
         assert!(!status(&p).unwrap());
         assert!(install(&p, &exe()).unwrap());
-        assert_eq!(read_json(&p), json!({"hooks": {"PermissionRequest": [ours()], "Stop": [ours()]}}));
+        assert_eq!(read_json(&p), json!({"hooks": all_ours()}));
         assert!(status(&p).unwrap());
         // sin fichero previo no hay backup
         assert!(!p.with_file_name("settings.json.tow-backup").exists());
@@ -274,9 +308,14 @@ mod tests {
         let v = read_json(&p);
         let keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["model", "hooks", "statusLine"]);
-        assert_eq!(v["hooks"]["PreToolUse"], foreign()["hooks"]["PreToolUse"]);
+        assert_eq!(v["hooks"]["PreToolUse"][0], foreign()["hooks"]["PreToolUse"][0]);
         assert_eq!(v["hooks"]["Stop"], json!([foreign()["hooks"]["Stop"][0], ours()]));
         assert_eq!(v["hooks"]["PermissionRequest"], json!([ours()]));
+        assert_eq!(
+            v["hooks"]["PreToolUse"],
+            json!([foreign()["hooks"]["PreToolUse"][0], ours_async()])
+        );
+        assert_eq!(v["hooks"]["SessionStart"], json!([ours_async()]));
         let bak = p.with_file_name("settings.json.tow-backup");
         assert_eq!(fs::read_to_string(bak).unwrap(), original);
     }
@@ -314,8 +353,53 @@ mod tests {
             json!({"hooks": {"Stop": [
                 {"hooks": [{"type": "command", "command": "ajeno.sh"}]},
                 ours()
-            ], "PermissionRequest": [ours()]}})
+            ], "PermissionRequest": [ours()], "SessionStart": [ours_async()],
+            "UserPromptSubmit": [ours_async()], "PreToolUse": [ours_async()]}})
         );
+    }
+
+    #[test]
+    fn async_entries_have_async_and_timeout_5() {
+        let t = TempDir::new();
+        let p = settings(&t);
+        install(&p, &exe()).unwrap();
+        let v = read_json(&p);
+        for ev in ACTIVITY_EVENTS {
+            let h = &v["hooks"][ev][0]["hooks"][0];
+            assert_eq!(h["async"], true, "{ev}");
+            assert_eq!(h["timeout"], 5, "{ev}");
+        }
+        for ev in ["PermissionRequest", "Stop"] {
+            let h = &v["hooks"][ev][0]["hooks"][0];
+            assert!(h.get("async").is_none(), "{ev}");
+            assert_eq!(h["timeout"], HOOK_TIMEOUT_SECS);
+        }
+    }
+
+    #[test]
+    fn install_migrates_previous_two_event_version() {
+        let t = TempDir::new();
+        let p = settings(&t);
+        let mut old = foreign();
+        old["hooks"]["PermissionRequest"] = json!([ours()]);
+        old["hooks"]["Stop"] = json!([foreign()["hooks"]["Stop"][0], ours()]);
+        write(&p, &old.to_string());
+        // la versión anterior no está «completa»: se ofrece Conectar
+        assert!(!status(&p).unwrap());
+        assert!(install(&p, &exe()).unwrap());
+        assert!(status(&p).unwrap());
+        let v = read_json(&p);
+        assert_eq!(v["hooks"]["PermissionRequest"], json!([ours()]));
+        assert_eq!(v["hooks"]["Stop"], json!([foreign()["hooks"]["Stop"][0], ours()]));
+        assert_eq!(v["hooks"]["SessionStart"], json!([ours_async()]));
+        assert_eq!(v["hooks"]["UserPromptSubmit"], json!([ours_async()]));
+        assert_eq!(v["hooks"]["PreToolUse"][1], ours_async());
+        // sin duplicados al repetir
+        let first = fs::read(&p).unwrap();
+        install(&p, &exe()).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), first);
+        uninstall(&p).unwrap();
+        assert_eq!(read_json(&p), foreign());
     }
 
     #[test]
