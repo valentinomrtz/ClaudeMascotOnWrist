@@ -1,9 +1,11 @@
-import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zos/ui';
+import { createWidget, deleteWidget, widget, prop, align, text_style, anim_status } from '@zos/ui';
+import { onGesture, offGesture, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction';
 import { LocalStorage } from '@zos/storage';
 import { Vibrator, VIBRATOR_SCENE_NOTIFICATION } from '@zos/sensor';
 import { setPageBrightTime } from '@zos/display';
 import { BasePage } from '@zeppos/zml/base-page';
 import { arcEnd, interpretResponse, recompute } from '../shared/usage.js';
+import { displayMood, mascotView } from '../shared/mascot.js';
 import {
   ago, formatAnswer, homeTexts, interpretAck, interpretState, newEventIds, nextScreen, paginate,
   pending, pillText, truncate,
@@ -25,7 +27,14 @@ const START = -90;
 const SPAN = 359.9; // 360 exactos dibujan un arco vacío
 const LW = 16;
 const R = 240; // radio de la pantalla
-const PAGE_CHARS = 66; // caracteres por página de la caja de texto (22 px, unas 3 líneas de ~22 caracteres)
+const PAGE_CHARS = 46; // caracteres por página de la caja de texto (20 px, 2 líneas de ~23 caracteres)
+const CRAB_X = 88; // IMG_ANIM de 304x240 centrado
+const CRAB_Y_FACE = 30; // cara principal
+const CRAB_Y_EVENT = -12; // con comando y botones debajo: sube para dejar sitio (la parte alta de la imagen está vacía)
+const MOOD_COLOR = {
+  doze: 0x9db4ff, night: 0x9db4ff, think: 0xdddddd, read: 0xa9d6f5, type: SESSION, test: OK, git: 0x1d9e75,
+  web: 0x6ea8ff, sub: 0xcfa3f0, mcp: 0x9f98f0, run: 0xdddddd, ask: 0x6ea8ff, done: OK,
+};
 
 const store = new LocalStorage();
 let vibrator = null;
@@ -60,16 +69,21 @@ Page(
   BasePage({
     state: {
       timer: null,
-      w: {}, // widgets de Inicio, creados una vez
+      holdTimer: null,
+      w: {}, // widgets persistentes (uso y cara principal), creados una vez
       group: [], // widgets de la pantalla de evento actual
+      crab: null, // IMG_ANIM actual
+      crabKey: '',
       snapshot: null,
+      activity: null,
+      mood: null, // {mood, since} anterior, para el mínimo de 5 s
       failKind: null,
       events: [],
       known: null, // ids vistos; null hasta la primera respuesta
       dismissed: [],
       away: false,
-      view: 'home', // 'home' | 'event'
-      openId: null,
+      pane: 'face', // 'face' (cangrejo) | 'usage' (anillos)
+      openId: null, // `done` abierto desde la pastilla
       key: '',
       flash: false,
       busy: false,
@@ -82,7 +96,7 @@ Page(
       const w = this.state.w;
       try { setPageBrightTime({ brightTime: BRIGHT_MS }); } catch (e) {}
       createWidget(widget.FILL_RECT, { x: 0, y: 0, w: 480, h: 480, color: 0x000000 });
-      // Anillos pegados al bisel. Exterior: semana. Interior: sesión.
+      // Vista de uso: anillos pegados al bisel. Exterior: semana. Interior: sesión.
       const outer = { x: 6, y: 6, w: 468, h: 468, line_width: LW };
       const inner = { x: 6 + LW + 6, y: 6 + LW + 6, w: 468 - 2 * (LW + 6), h: 468 - 2 * (LW + 6), line_width: LW };
       w.rings = [
@@ -100,26 +114,52 @@ Page(
           color: 0xffffff,
           ...o,
         });
-      w.away = createWidget(widget.BUTTON, {
-        x: 165, y: 62, w: 150, h: 46, radius: 23, normal_color: PANEL, press_color: 0x333338,
-        color: GRAY, text_size: 22, text: 'Fuera: no',
-        click_func: () => this.toggleAway(),
-        longpress_func: () => this.toggleAway(),
-      });
-      w.big = txt({ x: 100, y: 112, w: 280, h: 92, text_size: 80, color: SESSION, text: '--' });
-      w.sess = txt({ x: 90, y: 206, w: 300, h: 32, text_size: 26, color: SESSION, text: '' });
-      w.week = txt({ x: 70, y: 240, w: 340, h: 32, text_size: 26, color: WEEK, text: '' });
-      w.pill = createWidget(widget.BUTTON, {
-        x: 120, y: 288, w: 240, h: 56, radius: 28, normal_color: PANEL, press_color: 0x333338,
-        color: GRAY, text_size: 24, text: 'Sin avisos',
-        click_func: () => this.openNext(),
-      });
-      w.note = txt({ x: 110, y: 352, w: 260, h: 28, text_size: 20, color: WARN, text: '' });
+      w.big = txt({ x: 100, y: 120, w: 280, h: 92, text_size: 80, color: SESSION, text: '--' });
+      w.sess = txt({ x: 90, y: 214, w: 300, h: 32, text_size: 26, color: SESSION, text: '' });
+      w.week = txt({ x: 70, y: 248, w: 340, h: 32, text_size: 26, color: WEEK, text: '' });
+      w.note = txt({ x: 110, y: 296, w: 260, h: 28, text_size: 20, color: WARN, text: '' });
       w.msg = txt({
         x: 100, y: 170, w: 280, h: 140, text_size: 28, color: WARN,
         text_style: text_style.WRAP, text: '',
       });
-      w.homeSet = [w.away, w.big, w.sess, w.week, w.pill, w.note, w.msg];
+      w.usageSet = [...w.rings, w.weekArc, w.sessArc, w.big, w.sess, w.week, w.note, w.msg];
+
+      // Cara principal: estado, `label · project`, pastilla de avisos y «Fuera».
+      w.status = txt({ x: 60, y: 258, w: 360, h: 38, text_size: 30, text: '' });
+      w.sub = txt({ x: 70, y: 298, w: 340, h: 28, text_size: 22, color: GRAY, text: '' });
+      w.pill = createWidget(widget.BUTTON, {
+        x: 120, y: 340, w: 240, h: 54, radius: 27, normal_color: PANEL, press_color: 0x333338,
+        color: 0xffffff, text_size: 24, text: '',
+        click_func: () => this.openNext(),
+      });
+      w.away = createWidget(widget.BUTTON, {
+        x: 165, y: 404, w: 150, h: 44, radius: 22, normal_color: PANEL, press_color: 0x333338,
+        color: GRAY, text_size: 22, text: 'Fuera: no',
+        click_func: () => this.toggleAway(),
+        longpress_func: () => this.toggleAway(),
+      });
+      w.faceSet = [w.status, w.sub, w.pill, w.away];
+      this.setUsageVisible(false);
+      this.setFaceVisible(false);
+
+      // Deslizar a la derecha abre el uso (la acción por defecto, salir de la app, queda para el uso);
+      // a la izquierda, vuelve al cangrejo. Solo se admite un listener de gesto por página.
+      try {
+        onGesture({
+          callback: (ev) => {
+            const s = this.state;
+            if (s.pane === 'face' && ev === GESTURE_RIGHT) {
+              this.showPane('usage');
+              return true;
+            }
+            if (s.pane === 'usage' && ev === GESTURE_LEFT) {
+              this.showPane('face');
+              return true;
+            }
+            return false; // en el uso, deslizar a la derecha sigue siendo «volver/salir» del sistema
+          },
+        });
+      } catch (e) {}
 
       const saved = loadSaved();
       if (saved) this.state.snapshot = saved;
@@ -147,7 +187,7 @@ Page(
       this.request({ method: 'GET_USAGE' })
         .then((res) => {
           const r = interpretResponse(res, Date.now());
-          if (r.kind === 'ok') this.onState({ away: this.state.away, snapshot: r.snapshot, events: [] });
+          if (r.kind === 'ok') this.onState({ away: this.state.away, snapshot: r.snapshot, activity: null, events: [] });
           else this.onFail(r.kind === 'error' ? kind : r.kind);
         })
         .catch(() => this.onFail('network'));
@@ -158,6 +198,7 @@ Page(
       s.failKind = null;
       s.away = view.away;
       s.events = view.events;
+      s.activity = view.activity || null;
       const ids = view.events.map((e) => e.id);
       s.dismissed = s.dismissed.filter((id) => ids.indexOf(id) >= 0);
       const fresh = s.known ? newEventIds(s.known, view.events) : [];
@@ -166,6 +207,8 @@ Page(
       if (fresh.length) {
         this.buzz();
         try { setPageBrightTime({ brightTime: BRIGHT_MS }); } catch (e) {}
+        // Una decisión pendiente se atiende en la cara principal.
+        if (view.events.some((e) => fresh.indexOf(e.id) >= 0 && e.kind !== 'done')) s.pane = 'face';
       }
       this.save();
       this.render();
@@ -180,7 +223,8 @@ Page(
       const s = this.state;
       if (!s.snapshot) return;
       const n = pending(s.events, s.dismissed).length;
-      s.snapshot = { ...s.snapshot, pending: n };
+      // La tarjeta pinta el estado con un fotograma estático y «N avisos».
+      s.snapshot = { ...s.snapshot, pending: n, mood: s.mood ? s.mood.mood : 'doze' };
       try { store.setItem(KEY, JSON.stringify(s.snapshot)); } catch (e) {}
     },
 
@@ -212,11 +256,19 @@ Page(
 
     // ---- navegación ----
 
+    showPane(pane) {
+      const s = this.state;
+      if (s.flash || s.pane === pane) return;
+      s.pane = pane;
+      s.key = '';
+      this.render();
+    },
+
+    // Abre un `done` pendiente desde la pastilla.
     openNext() {
       const s = this.state;
       const ev = nextScreen(s.events, s.dismissed);
       if (!ev) return;
-      s.view = 'event';
       s.openId = ev.id;
       s.askStep = 0;
       s.askAnswers = [];
@@ -224,20 +276,24 @@ Page(
       this.render();
     },
 
+    // Evento de la cara principal: primero perm/ask (aparecen solos); si no, el `done` abierto.
     currentEvent() {
       const s = this.state;
-      if (s.view !== 'event') return null;
-      const list = pending(s.events, s.dismissed);
-      const cur = list.filter((e) => e.id === s.openId)[0];
-      if (cur) return cur;
-      // El evento abierto ya no existe (respondido en el PC o caducado): siguiente o Inicio.
       const next = nextScreen(s.events, s.dismissed);
-      if (next) {
-        s.openId = next.id;
+      if (next && next.kind !== 'done') {
+        if (s.openId !== next.id) {
+          s.openId = next.id;
+          s.askStep = 0;
+          s.askAnswers = [];
+          s.textPage = 0;
+        }
         return next;
       }
-      s.view = 'home';
-      s.openId = null;
+      if (s.openId) {
+        const cur = pending(s.events, s.dismissed).filter((e) => e.id === s.openId && e.kind === 'done')[0];
+        if (cur) return cur;
+        s.openId = null;
+      }
       return null;
     },
 
@@ -246,38 +302,126 @@ Page(
       this.state.group = [];
     },
 
+    setUsageVisible(v) {
+      this.state.w.usageSet.forEach((x) => x.setProperty(prop.VISIBLE, v));
+    },
+
+    setFaceVisible(v) {
+      this.state.w.faceSet.forEach((x) => x.setProperty(prop.VISIBLE, v));
+    },
+
+    // ---- cangrejo ----
+
+    // El IMG_ANIM solo se recrea cuando cambia el estado (o la altura); se para y se borra al salir.
+    setCrab(mood, y) {
+      const s = this.state;
+      const key = mood + ':' + y;
+      if (s.crab && s.crabKey === key) return;
+      this.killCrab();
+      const v = mascotView(mood, null, []);
+      try {
+        s.crab = createWidget(widget.IMG_ANIM, {
+          x: CRAB_X, y, w: 304, h: 240,
+          anim_path: 'crab', anim_prefix: mood, anim_ext: 'png',
+          anim_fps: v.fps, anim_size: v.frames, repeat_count: 0, anim_repeat: true,
+        });
+        s.crab.setProperty(prop.ANIM_STATUS, anim_status.START);
+        s.crabKey = key;
+      } catch (e) {
+        s.crab = null;
+        s.crabKey = '';
+      }
+    },
+
+    killCrab() {
+      const s = this.state;
+      if (s.crab) {
+        try { s.crab.setProperty(prop.ANIM_STATUS, anim_status.STOP); } catch (e) {}
+        try { deleteWidget(s.crab); } catch (e) {}
+      }
+      s.crab = null;
+      s.crabKey = '';
+    },
+
     // ---- pintado ----
 
     render() {
       const s = this.state;
       if (s.flash) return; // el «Enviado» manda hasta que termine
-      const ev = this.currentEvent();
-      if (!ev) {
-        if (s.key !== 'home') {
-          this.clearGroup();
-          s.key = 'home';
-        }
-        this.renderHome();
+      if (s.pane === 'usage') {
+        this.renderUsage();
         return;
       }
+      const ev = this.currentEvent();
+      this.renderFace(ev);
+    },
+
+    // Estado mostrado con el mínimo de 5 s; si lo retiene, se vuelve a pintar cuando acabe.
+    holdMood(ev) {
+      const s = this.state;
+      const now = Date.now();
+      const pend = pending(s.events, s.dismissed);
+      const cur = displayMood(s.activity, pend, now, s.mood);
+      s.mood = cur;
+      if (s.holdTimer) clearTimeout(s.holdTimer);
+      s.holdTimer = setTimeout(() => {
+        s.holdTimer = null;
+        this.render();
+      }, 5200);
+      return cur.mood;
+    },
+
+    renderFace(ev) {
+      const s = this.state;
+      const w = s.w;
+      this.setUsageVisible(false);
+      this.setFaceVisible(true);
+      let mood = this.holdMood(ev);
+      if (ev && ev.kind === 'done') mood = 'done';
+      const pend = pending(s.events, s.dismissed);
+      const view = mascotView(mood, s.activity, pend);
+      let status = view.status;
+      let sub = view.sub;
+      if (ev) {
+        if (ev.kind === 'perm') sub = truncate([ev.project, ev.tool].filter(Boolean).join(' · '), 30);
+        else if (ev.kind === 'ask') {
+          const total = ev.questions.length;
+          status = 'PREGUNTA';
+          sub = truncate([ev.project, total > 1 ? (Math.min(s.askStep, total - 1) + 1) + '/' + total : ''].filter(Boolean).join(' · '), 30);
+        } else sub = truncate([ev.project, ago(ev.ts, Date.now())].filter(Boolean).join(' · '), 30);
+      } else if (s.failKind && STATUS_TEXT[s.failKind] && !s.activity) {
+        sub = STATUS_TEXT[s.failKind].split('\n')[0];
+      }
+      const col = MOOD_COLOR[mood] || 0xffffff;
+      if (!ev) {
+        // Cara principal sin evento.
+        if (s.key !== 'face') {
+          this.clearGroup();
+          s.key = 'face';
+        }
+        this.setCrab(mood, CRAB_Y_FACE);
+        w.status.setProperty(prop.MORE, { x: 60, y: 258, w: 360, h: 38, text_size: 30, text: status, color: col });
+        w.sub.setProperty(prop.MORE, { x: 70, y: 298, w: 340, h: 28, text_size: 22, text: sub, color: s.failKind && !s.activity ? WARN : GRAY });
+        const n = pend.length;
+        w.pill.setProperty(prop.VISIBLE, n > 0);
+        if (n > 0) w.pill.setProperty(prop.TEXT, pillText(n));
+        w.away.setProperty(prop.VISIBLE, true);
+        w.away.setProperty(prop.MORE, { text: s.away ? 'Fuera: sí' : 'Fuera: no', color: s.away ? OK : GRAY });
+        return;
+      }
+      // Cara con evento: cangrejo más alto y el contenido debajo.
+      w.pill.setProperty(prop.VISIBLE, false);
+      w.away.setProperty(prop.VISIBLE, false);
+      this.setCrab(mood, CRAB_Y_EVENT);
+      w.status.setProperty(prop.MORE, { x: 60, y: 204, w: 360, h: 32, text_size: 28, text: status, color: col });
+      w.sub.setProperty(prop.MORE, { x: 70, y: 232, w: 340, h: 24, text_size: 20, text: sub, color: GRAY });
       const key = ev.id + ':' + (ev.kind === 'ask' ? s.askStep : '') + ':' + s.textPage;
       if (key === s.key) return;
       s.key = key;
-      this.setHomeVisible(false);
       this.clearGroup();
       if (ev.kind === 'perm') this.drawPerm(ev);
       else if (ev.kind === 'ask') this.drawAsk(ev);
       else this.drawDone(ev);
-    },
-
-    setHomeVisible(v) {
-      const w = this.state.w;
-      w.homeSet.forEach((x) => x.setProperty(prop.VISIBLE, v));
-      w.rings.forEach((x) => x.setProperty(prop.VISIBLE, v));
-      if (!v) {
-        w.weekArc.setProperty(prop.VISIBLE, false);
-        w.sessArc.setProperty(prop.VISIBLE, false);
-      }
     },
 
     setArc(arc, win) {
@@ -289,21 +433,19 @@ Page(
       arc.setProperty(prop.VISIBLE, win.usedPct > 0);
     },
 
-    renderHome() {
+    renderUsage() {
       const s = this.state;
       const w = s.w;
+      this.killCrab();
+      this.clearGroup();
+      this.setFaceVisible(false);
+      s.key = 'usage';
       const snap = s.snapshot && recompute(s.snapshot, Date.now());
       const hasData = !!snap && (snap.session || snap.week);
       w.rings.forEach((x) => x.setProperty(prop.VISIBLE, true));
-      [w.away].forEach((x) => x.setProperty(prop.VISIBLE, true));
-      w.away.setProperty(prop.MORE, {
-        x: 165, y: 62, w: 150, h: 46,
-        text: s.away ? 'Fuera: sí' : 'Fuera: no',
-        color: s.away ? OK : GRAY,
-      });
       const show = (wd, v) => wd.setProperty(prop.VISIBLE, v);
       if (!hasData) {
-        [w.big, w.sess, w.week, w.pill, w.note].forEach((x) => show(x, false));
+        [w.big, w.sess, w.week, w.note].forEach((x) => show(x, false));
         this.setArc(w.sessArc, null);
         this.setArc(w.weekArc, null);
         show(w.msg, true);
@@ -311,19 +453,13 @@ Page(
         return;
       }
       show(w.msg, false);
-      [w.big, w.sess, w.week, w.pill, w.note].forEach((x) => show(x, true));
+      [w.big, w.sess, w.week, w.note].forEach((x) => show(x, true));
       const t = homeTexts(snap, Date.now());
       this.setArc(w.sessArc, snap.session);
       this.setArc(w.weekArc, snap.week);
       w.big.setProperty(prop.TEXT, t.big);
       w.sess.setProperty(prop.TEXT, t.session);
       w.week.setProperty(prop.TEXT, t.week);
-      const n = pending(s.events, s.dismissed).length;
-      w.pill.setProperty(prop.MORE, {
-        x: 120, y: 288, w: 240, h: 56,
-        text: pillText(n),
-        color: n ? 0xffffff : GRAY,
-      });
       const warn = s.failKind ? STATUS_TEXT[s.failKind].split('\n')[0] : snap.stale ? 'desactualizado' : '';
       w.note.setProperty(prop.TEXT, warn);
     },
@@ -339,7 +475,7 @@ Page(
 
     gButton(o) {
       const x = createWidget(widget.BUTTON, {
-        radius: 40, press_color: 0x444448, color: 0x000000, text_size: 30, ...o,
+        radius: 32, press_color: 0x444448, color: 0x000000, text_size: 26, ...o,
       });
       this.state.group.push(x);
       return x;
@@ -361,14 +497,14 @@ Page(
       const more = pages.length > 1;
       this.gPanel(x, y, bw, h);
       const t = createWidget(widget.TEXT, {
-        x: x + 10, y: y + 4, w: bw - 20, h: h - (more ? 42 : 8), text_size: 22,
+        x: x + 10, y: y + 4, w: bw - 20, h: h - (more ? 34 : 8), text_size: 20,
         color: 0xeeeeee, align_h: align.LEFT, align_v: align.TOP, text_style: text_style.WRAP, text: pages[i],
       });
       this.state.group.push(t);
       if (more) {
         this.gButton({
-          x: x + 10, y: y + h - 38, w: bw - 20, h: 34, radius: 17, normal_color: 0x2a2a2e, press_color: 0x3a3a3e,
-          color: GRAY, text_size: 18, text: (i + 1) + '/' + pages.length + ' · ver más',
+          x: x + 10, y: y + h - 32, w: bw - 20, h: 28, radius: 14, normal_color: 0x2a2a2e, press_color: 0x3a3a3e,
+          color: GRAY, text_size: 16, text: (i + 1) + '/' + pages.length + ' · ver más',
           click_func: () => {
             s.textPage = (s.textPage + 1) % pages.length;
             this.render();
@@ -378,27 +514,30 @@ Page(
     },
 
     drawPerm(ev) {
-      const s = this.state;
-      const head = [ev.project, ev.tool].filter(Boolean).join(' · ');
-      this.gText({ x: 110, y: 52, w: 260, h: 30, text_size: 22, color: GRAY, text: truncate(head, 28) });
-      this.gText({ x: 110, y: 84, w: 260, h: 42, text_size: 34, text: '¿Permitir?' });
-      const always = !!ev.canAlways;
-      this.drawBox(ev.summary || '(sin detalle)', 132, always ? 126 : 150);
-      const by = always ? 266 : 292;
-      const bh = always ? 84 : 92;
-      this.gButton({
-        x: 70, y: by, w: 160, h: bh, normal_color: NO, color: 0xffffff, text: 'Denegar',
-        click_func: () => this.send(ev, 'deny', 'Denegado', false),
-      });
-      this.gButton({
-        x: 250, y: by, w: 160, h: bh, normal_color: OK, text: 'Permitir',
-        click_func: () => this.send(ev, 'allow', 'Permitido', true),
-      });
-      if (always) {
+      this.drawBox(ev.summary || '(sin detalle)', 260, 88);
+      const by = 356;
+      const bh = 62;
+      if (ev.canAlways) {
         this.gButton({
-          x: 110, y: 360, w: 260, h: 80, radius: 40, normal_color: PANEL, color: 0xffffff, text_size: 24,
-          text: 'Siempre en esta sesión',
+          x: 84, y: by, w: 100, h: bh, normal_color: NO, color: 0xffffff, text_size: 22, text: 'Denegar',
+          click_func: () => this.send(ev, 'deny', 'Denegado', false),
+        });
+        this.gButton({
+          x: 190, y: by, w: 100, h: bh, normal_color: PANEL, color: 0xffffff, text_size: 20, text: 'Siempre',
           click_func: () => this.send(ev, 'allow_always', 'Permitido en esta sesión', true),
+        });
+        this.gButton({
+          x: 296, y: by, w: 100, h: bh, normal_color: OK, text_size: 22, text: 'Permitir',
+          click_func: () => this.send(ev, 'allow', 'Permitido', true),
+        });
+      } else {
+        this.gButton({
+          x: 88, y: by, w: 150, h: bh, normal_color: NO, color: 0xffffff, text: 'Denegar',
+          click_func: () => this.send(ev, 'deny', 'Denegado', false),
+        });
+        this.gButton({
+          x: 242, y: by, w: 150, h: bh, normal_color: OK, text: 'Permitir',
+          click_func: () => this.send(ev, 'allow', 'Permitido', true),
         });
       }
     },
@@ -408,11 +547,9 @@ Page(
       const total = ev.questions.length;
       const step = Math.min(s.askStep, total - 1);
       const q = ev.questions[step];
-      const head = [ev.project, total > 1 ? 'Pregunta ' + (step + 1) + '/' + total : 'Pregunta'].filter(Boolean).join(' · ');
-      this.gText({ x: 110, y: 50, w: 260, h: 28, text_size: 22, color: GRAY, text: truncate(head, 28) });
       this.gText({
-        x: 90, y: 80, w: 300, h: 84, text_size: 24, text_style: text_style.WRAP,
-        text: truncate(q.question, 90),
+        x: 90, y: 258, w: 300, h: 52, text_size: 22, text_style: text_style.WRAP,
+        text: truncate(q.question, 60),
       });
       const pick = (label) => {
         s.askAnswers[step] = label;
@@ -426,25 +563,25 @@ Page(
       };
       const opts = q.options;
       if (opts.length <= 3) {
-        const rh = 80;
-        const gap = 6;
+        const rh = opts.length === 3 ? 46 : 58;
+        const gap = 5;
         opts.forEach((label, i) => {
-          const y = 170 + i * (rh + gap);
-          const bw = Math.min(380, chord(y + rh, 28));
+          const y = 314 + i * (rh + gap);
+          const bw = Math.min(340, chord(y + rh, 24));
           this.gButton({
-            x: Math.round((480 - bw) / 2), y, w: bw, h: rh, radius: 40, normal_color: 0x26262b, color: 0xffffff,
-            text_size: 26, text: truncate(label, Math.max(8, Math.floor(bw / 15))),
+            x: Math.round((480 - bw) / 2), y, w: bw, h: rh, radius: rh / 2, normal_color: 0x26262b, color: 0xffffff,
+            text_size: 22, text: truncate(label, Math.max(8, Math.floor(bw / 13))),
             click_func: () => pick(label),
           });
         });
       } else {
-        // 4 opciones: rejilla de 2x2 con botones de 80 px de alto como mínimo.
+        // 4 opciones: rejilla de 2x2.
         opts.forEach((label, i) => {
           const col = i % 2;
           const row = Math.floor(i / 2);
           this.gButton({
-            x: 58 + col * 186, y: 176 + row * 92, w: 178, h: 84, radius: 36, normal_color: 0x26262b,
-            color: 0xffffff, text_size: 24, text: truncate(label, 11),
+            x: 96 + col * 148, y: 316 + row * 60, w: 142, h: 54, radius: 27, normal_color: 0x26262b,
+            color: 0xffffff, text_size: 20, text: truncate(label, 10),
             click_func: () => pick(label),
           });
         });
@@ -452,13 +589,9 @@ Page(
     },
 
     drawDone(ev) {
-      this.gText({ x: 190, y: 44, w: 100, h: 80, text_size: 70, color: OK, text: '✓' });
-      this.gText({ x: 90, y: 126, w: 300, h: 42, text_size: 34, text: 'Tarea terminada' });
-      const sub = [ev.project, ago(ev.ts, Date.now())].filter(Boolean).join(' · ');
-      this.gText({ x: 90, y: 168, w: 300, h: 28, text_size: 22, color: GRAY, text: truncate(sub, 30) });
-      this.drawBox(ev.summary || '(sin resumen)', 196, 128);
+      this.drawBox(ev.summary || '(sin resumen)', 260, 88);
       this.gButton({
-        x: 120, y: 334, w: 240, h: 88, normal_color: 0x26262b, color: 0xffffff, text: 'Cerrar',
+        x: 150, y: 356, w: 180, h: 62, normal_color: 0x26262b, color: 0xffffff, text: 'Cerrar',
         click_func: () => this.send(ev, null, 'Cerrado', true),
       });
     },
@@ -482,32 +615,35 @@ Page(
           } else {
             s.askStep = 0;
             s.askAnswers = [];
-            this.flashMsg('No enviado', STATUS_TEXT[r.kind] ? STATUS_TEXT[r.kind].split('\n')[0] : 'Error', false, false);
+            this.flashMsg('No enviado', STATUS_TEXT[r.kind] ? STATUS_TEXT[r.kind].split('\n')[0] : 'Error', false);
           }
         })
         .catch(() => {
           s.busy = false;
           s.askStep = 0;
           s.askAnswers = [];
-          this.flashMsg('No enviado', 'PC no disponible', false, false);
+          this.flashMsg('No enviado', 'PC no disponible', false);
         });
     },
 
     finish(ev, label, positive) {
       const s = this.state;
       s.dismissed.push(ev.id);
+      if (s.openId === ev.id) s.openId = null;
       s.askStep = 0;
       s.askAnswers = [];
       s.textPage = 0;
       this.save();
-      this.flashMsg(label, ev.kind === 'done' ? '' : 'Enviado a Claude Code', positive, true);
+      this.flashMsg(label, ev.kind === 'done' ? '' : 'Enviado a Claude Code', positive);
     },
 
-    // Pantalla de 1,2 s con ✓/✕. Si `advance`, después pasa al siguiente evento o a Inicio.
-    flashMsg(title, sub, positive, advance) {
+    // Pantalla de 1,2 s con ✓/✕; después vuelve a la cara (siguiente evento o cangrejo).
+    flashMsg(title, sub, positive) {
       const s = this.state;
       s.flash = true;
-      this.setHomeVisible(false);
+      this.killCrab();
+      this.setUsageVisible(false);
+      this.setFaceVisible(false);
       this.clearGroup();
       this.gText({ x: 190, y: 120, w: 100, h: 90, text_size: 76, color: positive ? OK : NO, text: positive ? '✓' : '✕' });
       this.gText({ x: 60, y: 216, w: 360, h: 80, text_size: 32, text_style: text_style.WRAP, text: title });
@@ -515,18 +651,18 @@ Page(
       setTimeout(() => {
         s.flash = false;
         s.key = '';
-        if (advance) {
-          const next = nextScreen(s.events, s.dismissed);
-          s.view = next ? 'event' : 'home';
-          s.openId = next ? next.id : null;
-        }
         this.render();
       }, FLASH_MS);
     },
 
     onDestroy() {
-      if (this.state.timer) clearInterval(this.state.timer);
-      this.state.timer = null;
+      const s = this.state;
+      if (s.timer) clearInterval(s.timer);
+      if (s.holdTimer) clearTimeout(s.holdTimer);
+      s.timer = null;
+      s.holdTimer = null;
+      this.killCrab();
+      try { offGesture(); } catch (e) {}
     },
   })
 );

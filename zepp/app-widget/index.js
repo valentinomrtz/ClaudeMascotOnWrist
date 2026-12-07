@@ -2,6 +2,7 @@ import { createWidget, widget, prop, align, text_style, event, getAppWidgetSize 
 import { LocalStorage } from '@zos/storage';
 import { push } from '@zos/router';
 import { recompute } from '../shared/usage.js';
+import { MOOD_FRAMES, STATUS_TEXT } from '../shared/mascot.js';
 
 const KEY = 'tow.snapshot';
 const store = new LocalStorage();
@@ -19,7 +20,7 @@ function load() {
 }
 
 AppWidget({
-  state: { rows: [], bw: 0, badge: null },
+  state: { rows: [], bw: 0, badge: null, crab: null, moodText: null },
 
   onInit() {},
 
@@ -33,7 +34,8 @@ AppWidget({
     } catch (e) {}
     const pad = 20;
     const bw = w - pad * 2;
-    const rowH = Math.floor(h / 2);
+    const top = Math.round(h * 0.4); // franja del cangrejo
+    const rowH = Math.floor((h - top) / 2);
     const labelH = Math.round(rowH * 0.4);
     const barH = Math.max(10, Math.round(rowH * 0.13));
     this.state.bw = bw;
@@ -42,7 +44,7 @@ AppWidget({
     bg.addEventListener(event.CLICK_UP, () => push({ url: 'page/index' }));
 
     [['Sesión', SESSION], ['Semana', WEEK]].forEach(([name, color], i) => {
-      const y = i * rowH + Math.round(rowH * 0.08);
+      const y = top + i * rowH + Math.round(rowH * 0.08);
       const label = createWidget(widget.TEXT, {
         x: pad, y, w: bw, h: labelH, text_size: Math.round(labelH * 0.75), color: 0xffffff,
         align_h: align.LEFT, align_v: align.CENTER_V, text_style: text_style.NONE, text: name,
@@ -52,10 +54,19 @@ AppWidget({
       const fill = createWidget(widget.FILL_RECT, { x: pad, y: by, w: bw, h: barH, radius: barH / 2, color });
       this.state.rows.push({ name, label, fill, barH });
     });
-    // «N avisos» (los guarda la página en tow.snapshot), a la derecha de la fila de sesión.
+    // Mood con un fotograma estático (el de la página lo guarda en tow.snapshot) y «N avisos».
+    const ch = top - 8;
+    const cw = Math.round((ch * 304) / 240);
+    this.state.crab = createWidget(widget.IMG, {
+      x: pad, y: 4, w: cw, h: ch, auto_scale: true, src: 'crab/doze_0.png',
+    });
+    this.state.moodText = createWidget(widget.TEXT, {
+      x: pad + cw + 8, y: 4, w: bw - cw - 8, h: Math.round(ch / 2), text_size: Math.round(ch * 0.26), color: 0xffffff,
+      align_h: align.LEFT, align_v: align.CENTER_V, text_style: text_style.NONE, text: '',
+    });
     this.state.badge = createWidget(widget.TEXT, {
-      x: pad, y: Math.round(rowH * 0.08), w: bw, h: labelH, text_size: Math.round(labelH * 0.6), color: SESSION,
-      align_h: align.RIGHT, align_v: align.CENTER_V, text_style: text_style.NONE, text: '',
+      x: pad + cw + 8, y: 4 + Math.round(ch / 2), w: bw - cw - 8, h: Math.round(ch / 2), text_size: Math.round(ch * 0.22),
+      color: SESSION, align_h: align.LEFT, align_v: align.CENTER_V, text_style: text_style.NONE, text: '',
     });
     this.paint();
   },
@@ -63,7 +74,10 @@ AppWidget({
   paint() {
     const snap = load();
     const n = snap && snap.pending > 0 ? Math.round(snap.pending) : 0;
-    if (this.state.badge) this.state.badge.setProperty(prop.TEXT, n ? n + (n === 1 ? ' aviso' : ' avisos') : '');
+    const mood = snap && MOOD_FRAMES[snap.mood] ? snap.mood : 'doze';
+    if (this.state.crab) this.state.crab.setProperty(prop.SRC, 'crab/' + mood + '_0.png');
+    if (this.state.moodText) this.state.moodText.setProperty(prop.TEXT, STATUS_TEXT[mood]);
+    if (this.state.badge) this.state.badge.setProperty(prop.TEXT, n ? n + (n === 1 ? ' aviso' : ' avisos') : 'Sin avisos');
     const wins = [snap && snap.session, snap && snap.week];
     this.state.rows.forEach((r, i) => {
       const win = wins[i];

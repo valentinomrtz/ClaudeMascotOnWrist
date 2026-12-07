@@ -1,5 +1,6 @@
 // Lógica pura del modo «Fuera» (contracts.md §9.2 y §9.4). Sin APIs de Zepp: la usan la página y los tests.
 import { toSnapshot, formatReset } from './usage.js';
+import { normalizeActivity } from './mascot.js';
 
 export const ID_RE = /^[0-9a-f]{12}$/;
 export const MAX_OPTIONS = 4;
@@ -34,7 +35,7 @@ export function normalizeEvent(raw) {
 
 /**
  * Respuesta de GET /v1/state -> vista para la página, o null si no es válida.
- * @returns {{away:boolean, awayTimeoutSec:number, snapshot:object|null, events:object[]}|null}
+ * @returns {{away:boolean, awayTimeoutSec:number, snapshot:object|null, activity:object|null, events:object[]}|null}
  */
 export function stateToView(state, now = Date.now()) {
   if (!state || typeof state !== 'object' || Array.isArray(state) || state.v !== 1) return null;
@@ -51,6 +52,7 @@ export function stateToView(state, now = Date.now()) {
     away: state.away === true,
     awayTimeoutSec: isNum(state.awayTimeoutSec) ? state.awayTimeoutSec : 120,
     snapshot: state.usage ? toSnapshot(state.usage, now) : null,
+    activity: normalizeActivity(state.activity),
     events,
   };
 }
