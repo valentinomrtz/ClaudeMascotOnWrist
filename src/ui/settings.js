@@ -60,6 +60,21 @@ const connError = el('div', { class: 'err', role: 'alert' });
 const connActions = el('div', { class: 'actions' });
 const confirmBox = el('div', { class: 'confirm', hidden: true });
 
+const shareToggle = el('input', { type: 'checkbox', 'aria-label': 'Compartir con el reloj' });
+const shareToggleRow = el('label', { class: 'check' }, shareToggle, 'Compartir mis % de uso con el reloj');
+const shareConfirm = el('div', { class: 'confirm', hidden: true });
+const shareInfo = el('div', { class: 'conn' });
+const shareError = el('div', { class: 'err', role: 'alert' });
+const shareActions = el('div', { class: 'actions' });
+
+const remoteInfo = el('div', { class: 'conn' });
+const remoteConfirm = el('div', { class: 'confirm', hidden: true });
+const remoteError = el('div', { class: 'err', role: 'alert' });
+const remoteActions = el('div', { class: 'actions' });
+const awayToggle = el('input', { type: 'checkbox', 'aria-label': 'Modo fuera' });
+const awayTimeoutSel = el('select', { 'aria-label': 'Tiempo de espera' },
+  ...[60, 120, 300].map((n) => el('option', { value: String(n) }, `${n} s`)));
+
 function section(title, ...kids) {
   return el('section', {}, el('h2', {}, title), ...kids);
 }
@@ -79,6 +94,13 @@ root.append(
     field('Avisar al llegar a', thresholdSel),
   ),
   section('Conexión con Claude Code', connStatus, confirmBox, connError, connActions),
+  section('Compartir con el reloj', shareToggleRow, shareConfirm, shareInfo, shareError, shareActions),
+  section('Responder desde el reloj',
+    remoteInfo, remoteConfirm, remoteActions,
+    field('Modo fuera', el('label', { class: 'check' }, awayToggle, 'Contestar a Claude Code en el reloj')),
+    field('Tiempo de espera', awayTimeoutSel),
+    remoteError,
+  ),
   el('footer', { class: 'muted' }, 'TokenUsageWidget no está afiliado con Anthropic.'),
 );
 
@@ -145,3 +167,102 @@ async function run(cmd) {
 
 renderConn();
 run('statusline_status');
+
+// ---- Compartir con el reloj ----
+let share = null;
+let shareBusy = false;
+
+function renderShare() {
+  shareInfo.replaceChildren();
+  shareActions.replaceChildren();
+  shareToggle.disabled = shareBusy || !share;
+  shareToggle.checked = !!share?.enabled;
+  if (!share?.enabled) return;
+  if (share.addresses.length === 0) {
+    shareInfo.append(el('div', { class: 'muted' }, 'No se encontró ninguna dirección de red local.'));
+  }
+  for (const ip of share.addresses) shareInfo.append(el('div', {}, `Dirección: ${ip}:${share.port}`));
+  shareInfo.append(el('div', {}, 'Código: ', el('span', { class: 'code' }, share.token)));
+  shareActions.append(el('button', { type: 'button', disabled: shareBusy, onclick: () => runShare('share_regenerate_token') }, 'Generar código nuevo'));
+}
+
+async function runShare(cmd) {
+  shareBusy = true; shareError.textContent = ''; renderShare();
+  try { share = await invoke(cmd); } catch (e) { shareError.textContent = `Error: ${e?.message ?? e}`; }
+  shareBusy = false;
+  renderShare();
+  // Desactivar Compartir apaga también el modo Fuera.
+  if (cmd !== 'share_status') runRemote('remote_status');
+}
+
+shareToggle.addEventListener('change', () => {
+  if (!shareToggle.checked) { shareConfirm.hidden = true; runShare('share_disable'); return; }
+  shareToggle.checked = false; // hasta que se confirme
+  const port = share?.port ?? 47615;
+  shareConfirm.replaceChildren(
+    el('div', {}, `TOW abrirá el puerto ${port} en tu red local para que la app del reloj lea tus % de uso. Windows puede pedirte permiso en el firewall: acepta solo para redes privadas.`),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', onclick: () => { shareConfirm.hidden = true; runShare('share_enable'); } }, 'Activar'),
+      el('button', { type: 'button', onclick: () => { shareConfirm.hidden = true; } }, 'Cancelar')),
+  );
+  shareConfirm.hidden = false;
+});
+
+renderShare();
+runShare('share_status');
+
+// ---- Responder desde el reloj ----
+let remote = null;
+let remoteBusy = false;
+
+function renderRemote() {
+  remoteInfo.replaceChildren();
+  remoteActions.replaceChildren();
+  awayToggle.disabled = remoteBusy || !remote;
+  awayTimeoutSel.disabled = remoteBusy || !remote;
+  if (!remote) {
+    remoteInfo.append(el('span', { class: 'muted' }, 'Comprobando…'));
+    return;
+  }
+  remoteInfo.append(el('div', {}, remote.hooksInstalled
+    ? 'Hooks conectados: con el Modo fuera activado, los permisos y preguntas de Claude Code llegan al reloj.'
+    : 'Hooks no conectados.'));
+  remoteActions.append(remote.hooksInstalled
+    ? el('button', { type: 'button', disabled: remoteBusy, onclick: () => runRemote('remote_uninstall') }, 'Desconectar hooks')
+    : el('button', { type: 'button', disabled: remoteBusy, onclick: askRemoteConfirm }, 'Conectar hooks'));
+  awayToggle.checked = !!remote.away;
+  const sec = String(remote.awayTimeoutSec);
+  if (![...awayTimeoutSel.options].some((o) => o.value === sec)) {
+    awayTimeoutSel.append(el('option', { value: sec }, `${sec} s`));
+  }
+  awayTimeoutSel.value = sec;
+}
+
+function askRemoteConfirm() {
+  remoteConfirm.replaceChildren(
+    el('div', {}, 'TOW añadirá hooks a tu settings.json de Claude Code. Solo actúan con el Modo fuera activado; si no respondes en el reloj, verás el diálogo normal.'),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', onclick: () => { remoteConfirm.hidden = true; runRemote('remote_install'); } }, 'Continuar'),
+      el('button', { type: 'button', onclick: () => { remoteConfirm.hidden = true; } }, 'Cancelar')),
+  );
+  remoteConfirm.hidden = false;
+}
+
+async function runRemote(cmd, args) {
+  remoteBusy = true; remoteError.textContent = ''; renderRemote();
+  try { remote = await invoke(cmd, args); } catch (e) { remoteError.textContent = `Error: ${e?.message ?? e}`; }
+  remoteBusy = false;
+  if (cmd !== 'remote_status') {
+    try { remote = await invoke('remote_status'); } catch { /* se mantiene el último estado */ }
+  }
+  renderRemote();
+}
+
+awayToggle.addEventListener('change', () => runRemote('set_away', { away: awayToggle.checked }));
+awayTimeoutSel.addEventListener('change', () => runRemote('set_away_timeout', { sec: Number(awayTimeoutSel.value) }));
+
+// Cambios desde el reloj o desde la bandeja.
+globalThis.__TAURI__?.event?.listen?.('tow://remote', () => { if (!remoteBusy) runRemote('remote_status'); });
+
+renderRemote();
+runRemote('remote_status');

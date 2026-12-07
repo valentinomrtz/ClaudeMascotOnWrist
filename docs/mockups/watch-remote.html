@@ -1,0 +1,188 @@
+<title>Mascota en la muñeca</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, playful: a product mock-up with a pet in it
+   IDEA a tamagotchi for your coding agent: the watch face is the crab's little room
+   PICTURE the Amazfit Active Max, large, running the crab live; swipe right for usage
+   COLOUR AMOLED black screen, crab coral #D97757, week blue #6B8AFD, green/red only on decisions
+   TYPE Inter Tight 700 + Inter, Silkscreen only for the crab's status line on the watch
+   LAYOUT laptop: watch left, state picker + notes right; phone: title, watch, picker, notes */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f10);--ink:light-dark(#141414,#ececec);--mut:light-dark(#5f5f5f,#a3a3a3);--line:light-dark(#e6e6e6,#2a2a2c);--panel:light-dark(#f6f5f3,#18181a);--s:#D97757;--w:#6B8AFD;--ok:#3DBE7A;--no:#E5534B}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:26px;margin-bottom:14px}
+p{margin:0 0 12px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.first{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,4vw,56px);align-items:center}
+.lead{color:var(--mut);font-size:17px;max-width:36em;margin-top:14px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:14px}
+.watch{position:relative;width:min(420px,88vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 28%,#4a4a4e,#1d1d20 62%,#0b0b0c);padding:6.5%;box-shadow:inset 0 0 0 2px #5a5a5f,inset 0 -6px 14px #000}
+.watch::before,.watch::after{content:"";position:absolute;right:-3.2%;width:4.5%;height:11%;border-radius:6px;background:linear-gradient(90deg,#2b2b2e,#59595e)}
+.watch::before{top:25%}.watch::after{top:64%}
+.screen{position:relative;width:100%;height:100%;border-radius:50%;background:#000;overflow:hidden}
+.pages{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;cursor:grab}
+.pages::-webkit-scrollbar{display:none}
+.page{flex:0 0 100%;height:100%;scroll-snap-align:center;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#f2f2f2;padding:11%}
+.dots{position:absolute;bottom:5%;left:0;right:0;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.dots i{width:6px;height:6px;border-radius:50%;background:#444}.dots i.on{background:#ddd}
+.crab{width:62%;height:auto;overflow:visible}
+.status{font-family:Silkscreen,monospace;font-size:clamp(13px,3.4vw,17px);letter-spacing:.02em;margin-top:2px}
+.sub{font-size:clamp(11px,2.7vw,13px);color:#a8a8a8;margin-top:3px;max-width:100%;overflow-wrap:anywhere}
+.cmd{font:500 clamp(11px,2.6vw,12.5px)/1.35 ui-monospace,Consolas,monospace;background:#161616;border:1px solid #2c2c2c;border-radius:10px;padding:5px 9px;max-width:92%;overflow-wrap:anywhere;margin-top:5px}
+.row{display:flex;gap:8px;width:84%;margin-top:7px}
+.btn{flex:1;border:0;border-radius:999px;padding:8px 4px;font:600 clamp(12px,2.9vw,14px) Inter,sans-serif;cursor:pointer;min-height:36px}
+.btn.ok{background:var(--ok);color:#03170b}.btn.no{background:var(--no);color:#fff}
+.btn:active{transform:scale(.96)}
+.edge{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.big{font:700 clamp(34px,9vw,52px)/1 Inter,sans-serif;letter-spacing:-.02em}
+.lbl{font-size:clamp(11px,2.6vw,13px);font-weight:600;margin-top:2px}
+.k{font-size:clamp(11px,2.6vw,13px);color:#9a9a9a}
+.swipe{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px}
+.swipe button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;min-height:40px;padding:0 14px;font:500 14px Inter,sans-serif;cursor:pointer}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 16px}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:9px 16px;font:500 15px Inter,sans-serif;cursor:pointer;min-height:44px}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.note{border-left:3px solid var(--s);padding:4px 0 4px 14px}
+.note small{display:block;color:var(--mut);font-size:14px;margin-top:6px}
+.map{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.st{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.st h3{margin:0 0 4px;font:600 16px Inter,sans-serif}
+.st .ev{font:500 13px ui-monospace,Consolas,monospace;color:var(--s)}
+.st p{font-size:14px;color:var(--mut);margin:6px 0 0}
+.foot{color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
+/* Crab art and motions adapted from crab-buddy (MIT, (c) 2026 pvjbuilds): https://github.com/pvjbuilds/crab-buddy */
+.crab{width:66%;height:auto;overflow:visible;shape-rendering:crispEdges}
+.cb g{transform-box:fill-box}
+@keyframes cb-bob{50%{transform:translateY(1px)}}@keyframes cb-st{50%{transform:translateY(-1px)}}
+@keyframes cb-bl{50%{opacity:.15}}@keyframes cb-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes cb-look{30%{transform:translateX(-1px)}60%{transform:translateX(1px)}}@keyframes cb-sway{50%{transform:rotate(-4deg)}}
+@keyframes cb-scan{50%{transform:translateX(1px)}}@keyframes cb-mag{50%{transform:translate(-2px,1px)}}
+@keyframes cb-arm{50%{transform:translateY(-3px)}}@keyframes cb-up{50%{transform:translateY(-4px)}}
+@keyframes cb-jump{0%,100%{transform:translateY(0)}40%{transform:translateY(-5px)}}
+@keyframes cb-wave{50%{transform:skewY(-14deg) scaleX(.85)}}
+@keyframes cb-zz{0%{opacity:0;transform:translate(0,0)}30%{opacity:1}100%{opacity:0;transform:translate(4px,-7px)}}
+.cb-doze .cb-bd{animation:cb-bob 4s ease-in-out infinite}.cb-z{font:7px Silkscreen,sans-serif;fill:#9A9890;animation:cb-zz 3s ease-out infinite}
+.cb-think .cb-ey{animation:cb-look 2s ease-in-out infinite}.cb-think .cb-all{transform-origin:50% 100%;animation:cb-sway 2s ease-in-out infinite}
+.cb-read .cb-ey{animation:cb-scan 1.2s ease-in-out infinite}.cb-read .cb-pr{animation:cb-mag 1.2s ease-in-out infinite}
+.cb-type .cb-ey{transform:translateX(-1px)}.cb-type .cb-ar{animation:cb-st .25s ease-in-out infinite}.cb-type .cb-cu{animation:cb-bl .8s steps(1) infinite}
+.cb-walk .cb-la{animation:cb-st .4s ease-in-out infinite}.cb-walk .cb-lb{animation:cb-st .4s ease-in-out infinite -.2s}
+.cb-test .cb-ar{animation:cb-arm 1s ease-in-out infinite}.cb-test .cb-pr{animation:cb-bl .5s ease-in-out infinite}
+.cb-git .cb-fl{transform-origin:0 50%;animation:cb-wave .5s ease-in-out infinite}
+.cb-ask .cb-pr{animation:cb-bl 1s ease-in-out infinite}.cb-ask .cb-ar{animation:cb-up .5s ease-in-out infinite}
+.cb-done .cb-all{animation:cb-jump .8s cubic-bezier(.3,.7,.4,1) infinite}.cb-done .cb-ar{transform:translateY(-4px)}
+.cb-done .cb-pr rect{animation:cb-bl 1.4s linear infinite}
+@media(max-width:900px){.first{grid-template-columns:minmax(0,1fr)}.map{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.map{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.pages{scroll-behavior:auto}}
+</style>
+
+<section class="band"><div class="wrap first">
+  <div class="stage">
+    <div class="watch" aria-label="Reloj Amazfit Active Max (maqueta)">
+      <div class="screen">
+        <div class="pages" id="pages">
+          <div class="page" id="usage" aria-label="Uso"></div>
+          <div class="page" id="pet" aria-label="Mascota"></div>
+        </div>
+        <div class="dots"><i id="d0"></i><i id="d1"></i></div>
+      </div>
+    </div>
+    <div class="swipe"><button id="toUsage">→ Desliza: uso</button><button id="toPet">Mascota ←</button></div>
+  </div>
+  <div>
+    <h1>Tu agente vive en la muñeca</h1>
+    <p class="lead">Maqueta de la cara principal: la mascota cangrejo te dice si está de chill o en qué está trabajando, y te pide permiso ahí mismo. Desliza a la derecha para ver tu uso de sesión y semana.</p>
+    <div class="tabs" role="group" aria-label="Estado de la mascota">
+      <button class="tab" data-m="doze">Chilling</button>
+      <button class="tab" data-m="think">Pensando</button>
+      <button class="tab" data-m="read">Leyendo</button>
+      <button class="tab" data-m="type">Editando</button>
+      <button class="tab" data-m="test">Tests</button>
+      <button class="tab" data-m="git">Git</button>
+      <button class="tab" data-m="ask">Permiso</button>
+      <button class="tab" data-m="done">Terminado</button>
+    </div>
+    <div class="note" id="note"></div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+  <h2>Qué hace mover al cangrejo</h2>
+  <div class="map">
+    <div class="st"><h3>Chilling</h3><div class="ev">Stop · SessionStart</div><p>Terminó o aún no le has pedido nada. Ojos cerrados y una «z».</p></div>
+    <div class="st"><h3>Pensando → Trabajando</h3><div class="ev">UserPromptSubmit · PreToolUse</div><p>Al enviar un mensaje piensa; con cada herramienta cambia de animación: leer, editar, tests, git.</p></div>
+    <div class="st"><h3>Permiso</h3><div class="ev">PermissionRequest</div><p>Levanta la pinza y muestra el comando con Permitir y Denegar en la misma cara.</p></div>
+    <div class="st"><h3>Terminado</h3><div class="ev">Stop</div><p>Salta de alegría unos segundos con el resumen y vuelve a chill.</p></div>
+  </div>
+  <p style="color:var(--mut);font-size:14px;margin-top:14px">Todo con hooks oficiales de Claude Code. Al reloj solo llegan el nombre de la herramienta, el fichero o el comando y la carpeta del proyecto: nunca tus mensajes.</p>
+</div></section>
+
+<section class="band foot"><div class="wrap">Maqueta interactiva con datos de ejemplo. Cangrejo y animaciones adaptados de crab-buddy (licencia MIT, © 2026 pvjbuilds), inspirado en el de la pantalla de bienvenida de Claude Code. No afiliado con Anthropic.</div></section>
+
+<script>
+{
+const pages=document.getElementById('pages'),pet=document.getElementById('pet'),usage=document.getElementById('usage'),note=document.getElementById('note');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const O='#D97757',I='#1F1E1D',G='#8E929A',B='#7A4A26';
+const r=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const g=(c,b)=>`<g class="${c}">${b}</g>`;
+// [prop sobre/junto al cuerpo, objeto al lado, altura del brazo derecho]
+const LOOK={
+  doze:['',''],think:['',''],
+  read:[r(25,6,4,1,G)+r(24,7,1,3,G)+r(29,7,1,3,G)+r(25,10,4,1,G)+r(25,7,4,3,'rgba(169,214,245,.6)')+r(24,11,2,3,B),'',10],
+  type:['',r(-6,11,8,8,'#2C2C2A')+g('cb-cu',r(-4,13,3,1,'#6B8AFD'))+r(-6,19,10,1,'#B4B2A9')+r(-6,20,10,1,B)+r(-5,21,1,5,B)+r(2,21,1,5,B)],
+  test:[r(12,3,2,2,'#1D9E75')+r(14,5,2,2,'#1D9E75')+r(16,3,2,2,'#1D9E75')+r(18,1,2,2,'#1D9E75')],
+  git:[r(26,2,1,12,G)+g('cb-fl',r(27,2,4,3,'#1D9E75'))],
+  ask:[r(13,1,4,1,'#378ADD')+r(17,2,1,2,'#378ADD')+r(15,4,2,1,'#378ADD')+r(15,5,1,2,'#378ADD')+r(15,8,1,1,'#378ADD'),'',10],
+  done:[r(6,2,2,2,'#1D9E75')+r(12,0,2,2,'#F5C542')+r(19,2,2,2,'#378ADD')+r(24,1,2,2,'#D4537E')]
+};
+function crab(m){
+  const [prop='',beside='',armY=14]=LOOK[m]||[];
+  const eyes=m==='doze'?r(9,14,2,1,I)+r(19,14,2,1,I):r(9,12,2,2,I)+r(19,12,2,2,I);
+  const z=m==='doze'?'<text class="cb-z" x="24" y="8">z</text>':'';
+  const walk=m==='type'||m==='test'?' cb-walk':'';
+  return `<svg class="crab" viewBox="-6 -2 38 30" aria-hidden="true"><g class="cb cb-${m}${walk}">${beside}`+
+    `<g class="cb-all"><g class="cb-bd">${r(7,10,16,12,O)+r(3,14,4,4,O)}${g('cb-ey',eyes)}${g('cb-ar',r(23,armY,4,4,O))}${g('cb-pr',prop)}</g>`+
+    `${g('cb-la',r(7,22,2,4,O)+r(17,22,2,4,O))}${g('cb-lb',r(11,22,2,4,O)+r(21,22,2,4,O))}</g>${z}</g></svg>`;
+}
+const M={
+  doze:{st:'CHILLING',sub:'Sin tareas · hace 12 min',col:'#9db4ff',note:['Chilling','No hay ninguna tarea en marcha. Ojos cerrados y una «z» de vez en cuando.']},
+  think:{st:'PENSANDO',sub:'tow-repo',col:'#ddd',note:['Pensando','Acabas de mandar un mensaje y aún no ha usado ninguna herramienta.']},
+  read:{st:'LEYENDO',sub:'page/index.js · tow-repo',col:'#a9d6f5',note:['Leyendo','Read, Grep o Glob: lupa en la pinza y ojos que recorren el texto.']},
+  type:{st:'EDITANDO',sub:'shared/remote.js · tow-repo',col:O,note:['Editando','Edit o Write: teclea en su portátil.']},
+  test:{st:'TESTS',sub:'npm test · tow-repo',col:'#3DBE7A',note:['Tests','Bash con npm test, pytest, cargo test…: el ✓ verde parpadea; si fallan, se vuelve rojo.']},
+  git:{st:'GIT PUSH',sub:'claude/great-maxwell · tow-repo',col:'#1D9E75',note:['Git','git commit o push: ondea su bandera.']},
+  ask:{st:'¿PERMISO?',sub:'tow-repo · Bash',col:'#6ea8ff',note:['Permiso en la cara principal','Levanta la pinza con un «?» y vibra. Comando y botones aparecen bajo la mascota.']},
+  done:{st:'¡LISTO!',sub:'Tests en verde (108)',col:'#3DBE7A',note:['Terminado','Salta con confeti unos segundos y vuelve a chill.']}
+};
+let mode='type',flash='';
+function renderPet(){
+  const m=M[mode];
+  pet.innerHTML=crab(mode)+(flash?`<div class="status" style="color:${flash==='DENEGADO'?'#ff8a80':'#3DBE7A'}">${esc(flash)}</div><div class="sub">Enviado a Claude Code</div>`:
+    `<div class="status" style="color:${m.col}">${esc(m.st)}</div><div class="sub">${esc(m.sub)}</div>`+
+    (mode==='ask'?`<div class="cmd">npm run build</div><div class="row"><button class="btn no" data-a="DENEGADO">Denegar</button><button class="btn ok" data-a="PERMITIDO">Permitir</button></div>`:''));
+  note.innerHTML=`<strong>${esc(m.note[0])}</strong><small>${esc(m.note[1])}</small>`;
+  document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-pressed',String(t.dataset.m===mode)));
+}
+const arc=(r,p,c)=>{const L=2*Math.PI*r;return `<circle cx="50" cy="50" r="${r}" fill="none" stroke="#262626" stroke-width="4"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${L*p/100} ${L}" transform="rotate(-90 50 50)"/>`};
+usage.innerHTML=`<svg class="edge" viewBox="0 0 100 100" aria-hidden="true">${arc(47,41,'#6B8AFD')}${arc(42,24,'#D97757')}</svg>
+  <div class="big">24 %</div><div class="lbl" style="color:#D97757">Sesión · reinicio 13:05</div>
+  <div class="k" style="margin-top:6px"><span style="color:#6B8AFD;font-weight:600">Semana 41 %</span> · jue 18:40</div>`;
+pet.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;flash=b.dataset.a;renderPet();setTimeout(()=>{flash='';mode='type';renderPet()},1400)});
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{mode=t.dataset.m;flash='';renderPet();go(1)}));
+function go(i){pages.scrollTo({left:i*pages.clientWidth,behavior:'smooth'})}
+document.getElementById('toUsage').onclick=()=>go(0);
+document.getElementById('toPet').onclick=()=>go(1);
+function dots(){const i=Math.round(pages.scrollLeft/pages.clientWidth);document.getElementById('d0').className=i===0?'on':'';document.getElementById('d1').className=i===1?'on':''}
+pages.addEventListener('scroll',dots,{passive:true});
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')go(0);if(e.key==='ArrowRight')go(1)});
+const ro=new ResizeObserver(()=>{pages.scrollLeft=pages.clientWidth;dots()});ro.observe(pages);
+renderPet();
+}
+</script>

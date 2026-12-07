@@ -1,0 +1,36 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1099001,
+    "appName": "TOW",
+    "appType": "app",
+    "version": { "code": 3, "name": "1.2.0" },
+    "icon": "icon.png",
+    "vender": "tow",
+    "description": "Uso de Claude Code (sesión y semana) desde TOW en el PC."
+  },
+  "permissions": ["data:os.device.info", "device:os.local_storage"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "targets": {
+    "common": {
+      "module": {
+        "page": { "pages": ["page/index"] },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" },
+        "app-widget": {
+          "widgets": [
+            { "path": "app-widget/index", "icon": "icon.png", "name": "TOW", "runtime": { "type": "js" } }
+          ]
+        }
+      },
+      "platforms": [{ "st": "r", "dw": 480 }]
+    }
+  },
+  "i18n": {
+    "en-US": { "appName": "TOW" },
+    "es-ES": { "appName": "TOW" }
+  },
+  "defaultLanguage": "en-US"
+}

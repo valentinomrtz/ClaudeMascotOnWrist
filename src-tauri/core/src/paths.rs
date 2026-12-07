@@ -9,6 +9,11 @@ use std::path::PathBuf;
 pub struct TowPaths {
     pub usage: PathBuf,
     pub chain: PathBuf,
+    pub share: PathBuf,
+    /// Estado de actividad de la mascota (§10.1).
+    pub activity: PathBuf,
+    /// Cola de eventos del modo «Fuera» (§9): `<id>.json` y `<id>.answer.json`.
+    pub pending: PathBuf,
 }
 
 impl TowPaths {
@@ -23,6 +28,9 @@ impl TowPaths {
         TowPaths {
             usage: dir.join("usage.json"),
             chain: dir.join("chain.json"),
+            share: dir.join("share.json"),
+            activity: dir.join("activity.json"),
+            pending: dir.join("pending"),
         }
     }
 }
@@ -62,6 +70,10 @@ pub fn chain_path() -> PathBuf {
     tow_data_dir().join("chain.json")
 }
 
+pub fn share_path() -> PathBuf {
+    tow_data_dir().join("share.json")
+}
+
 /// `$CLAUDE_CONFIG_DIR/settings.json` o `~/.claude/settings.json`.
 pub fn claude_settings_path() -> PathBuf {
     if let Some(dir) = non_empty_var("CLAUDE_CONFIG_DIR") {
@@ -82,6 +94,9 @@ mod tests {
         let p = TowPaths::in_dir("/x/TOW");
         assert!(p.usage.ends_with("TOW/usage.json"));
         assert!(p.chain.ends_with("TOW/chain.json"));
+        assert!(p.share.ends_with("TOW/share.json"));
+        assert!(p.activity.ends_with("TOW/activity.json"));
+        assert!(p.pending.ends_with("TOW/pending"));
     }
 
     #[test]

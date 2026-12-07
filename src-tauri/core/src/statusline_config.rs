@@ -38,6 +38,8 @@ pub enum ConfigError {
     Io { path: PathBuf, source: io::Error },
     InvalidJson { path: PathBuf, detail: String },
     NotAnObject { path: PathBuf },
+    /// Una clave existente no tiene la forma esperada (p. ej. `hooks` no es un objeto).
+    UnexpectedShape { path: PathBuf, key: String },
 }
 
 impl fmt::Display for ConfigError {
@@ -57,36 +59,49 @@ impl fmt::Display for ConfigError {
                 "{} no contiene un objeto JSON en la raíz. No se ha modificado nada.",
                 path.display()
             ),
+            ConfigError::UnexpectedShape { path, key } => write!(
+                f,
+                "En {} la clave \"{}\" no tiene el formato esperado. No se ha modificado nada.",
+                path.display(),
+                key
+            ),
         }
     }
 }
 
 impl std::error::Error for ConfigError {}
 
-fn io_err(path: &Path, source: io::Error) -> ConfigError {
+pub(crate) fn io_err(path: &Path, source: io::Error) -> ConfigError {
     ConfigError::Io {
         path: path.to_path_buf(),
         source,
     }
 }
 
-/// Comando que se instala: `"C:/ruta/a/tow.exe" --statusline`.
-pub fn own_command(exe: &Path) -> String {
+/// Ruta de tow.exe entre comillas y con barras `/`: `"C:/ruta/a/tow.exe"`.
+pub(crate) fn quoted_exe(exe: &Path) -> String {
     let mut s = exe.to_string_lossy().into_owned();
     // Prefijo de ruta extendida de Windows: no lo entienden ni cmd ni Git Bash.
     if let Some(rest) = s.strip_prefix(r"\\?\") {
         s = rest.to_string();
     }
-    let s = s.replace('\\', "/");
-    format!("\"{}\" --statusline", s)
+    format!("\"{}\"", s.replace('\\', "/"))
+}
+
+/// Comando que se instala: `"C:/ruta/a/tow.exe" --statusline`.
+pub fn own_command(exe: &Path) -> String {
+    format!("{} --statusline", quoted_exe(exe))
 }
 
 /// ¿Es un comando de TOW? Contiene `--statusline` y el ejecutable acaba en
 /// `tow.exe` o `tow` (sin distinguir mayúsculas), con cualquier ruta.
 pub fn is_own_command(command: &str) -> bool {
-    if !command.contains("--statusline") {
-        return false;
-    }
+    command.contains("--statusline") && is_tow_exe(command)
+}
+
+/// ¿El ejecutable del comando (primer elemento, con o sin comillas) es
+/// `tow.exe` o `tow`, sin distinguir mayúsculas y con cualquier ruta?
+pub(crate) fn is_tow_exe(command: &str) -> bool {
     let cmd = command.trim_start();
     let exe = if let Some(rest) = cmd.strip_prefix('"') {
         rest.split('"').next().unwrap_or("")
@@ -109,7 +124,7 @@ pub fn is_own_status_line(v: &Value) -> bool {
 }
 
 /// Si `settings.json` es un enlace simbólico, devuelve su destino real.
-fn resolve_target(path: &Path) -> PathBuf {
+pub(crate) fn resolve_target(path: &Path) -> PathBuf {
     match fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => {
             fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
@@ -120,9 +135,9 @@ fn resolve_target(path: &Path) -> PathBuf {
 
 /// Lee `settings.json`. `Ok(None)` si no existe. Errores si no es un objeto JSON.
 /// Bytes originales (para el backup) y objeto raíz.
-type Settings = (Vec<u8>, Map<String, Value>);
+pub(crate) type Settings = (Vec<u8>, Map<String, Value>);
 
-fn read_settings(path: &Path) -> Result<Option<Settings>, ConfigError> {
+pub(crate) fn read_settings(path: &Path) -> Result<Option<Settings>, ConfigError> {
     let raw = match read_limited(path, MAX_SETTINGS_BYTES).map_err(|e| io_err(path, e))? {
         None => return Ok(None),
         Some(r) => r,
@@ -141,7 +156,7 @@ fn read_settings(path: &Path) -> Result<Option<Settings>, ConfigError> {
     }
 }
 
-fn serialize_settings(root: &Map<String, Value>) -> Vec<u8> {
+pub(crate) fn serialize_settings(root: &Map<String, Value>) -> Vec<u8> {
     // to_string_pretty usa 2 espacios de indentación.
     let mut s = serde_json::to_string_pretty(root).unwrap_or_else(|_| "{}".into());
     s.push('\n');
@@ -158,7 +173,7 @@ fn backup_path(settings: &Path) -> PathBuf {
 }
 
 /// Crea la copia de seguridad solo si no existe (nunca sobrescribe una anterior).
-fn ensure_backup(settings: &Path, raw: &[u8]) -> Result<(), ConfigError> {
+pub(crate) fn ensure_backup(settings: &Path, raw: &[u8]) -> Result<(), ConfigError> {
     let bak = backup_path(settings);
     match OpenOptions::new().write(true).create_new(true).open(&bak) {
         Ok(mut f) => {

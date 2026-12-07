@@ -1,0 +1,10 @@
+{
+  "name": "tow-zepp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TOW para Amazfit Active Max (Zepp OS 5)",
+  "main": "app.js",
+  "dependencies": {
+    "@zeppos/zml": "^0.0.43"
+  }
+}
