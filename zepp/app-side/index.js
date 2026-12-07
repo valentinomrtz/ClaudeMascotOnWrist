@@ -8,7 +8,7 @@ function cleanHost(h) {
 }
 
 // Llamada HTTP al PC. Responde siempre { ok, status, data } o { ok:false, status, error }.
-async function callPc(res, method, path, body) {
+async function callPc(svc, res, method, path, body) {
   const host = cleanHost(settings.settingsStorage.getItem('host'));
   const token = String(settings.settingsStorage.getItem('token') || '').trim();
   if (!host || !token) {
@@ -16,13 +16,13 @@ async function callPc(res, method, path, body) {
     return;
   }
   const headers = { Authorization: 'Bearer ' + token };
-  const opts = { url: 'http://' + host + path, method, headers };
+  const opts = { url: 'http://' + host + path, method, headers, timeout: 8000 };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
   try {
-    const r = await fetch(opts);
+    const r = await svc.fetch(opts);
     let data = r.body;
     if (typeof data === 'string') {
       try { data = JSON.parse(data); } catch (e) { data = null; }
@@ -44,13 +44,13 @@ AppSideService(
     onRequest(req, res) {
       const p = (req && req.params) || {};
       if (req.method === 'GET_USAGE') {
-        callPc(res, 'GET', '/v1/usage');
+        callPc(this, res, 'GET', '/v1/usage');
       } else if (req.method === 'GET_STATE') {
-        callPc(res, 'GET', '/v1/state');
+        callPc(this, res, 'GET', '/v1/state');
       } else if (req.method === 'ANSWER') {
-        callPc(res, 'POST', '/v1/answer', p);
+        callPc(this, res, 'POST', '/v1/answer', p);
       } else if (req.method === 'SET_AWAY') {
-        callPc(res, 'POST', '/v1/away', { away: p.away === true });
+        callPc(this, res, 'POST', '/v1/away', { away: p.away === true });
       } else {
         res('unknown method');
       }

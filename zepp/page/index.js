@@ -59,7 +59,7 @@ function chord(y, margin) {
 // service), «red» (el móvil no llega al PC) o el código HTTP.
 function failDetail(res) {
   if (!res || typeof res !== 'object') return 'sin respuesta del móvil';
-  if (res.link) return 'sin enlace con el móvil';
+  if (res.link) return ('móvil: ' + String(res.error || 'sin enlace')).slice(0, 40);
   const host = res.host ? String(res.host) : '';
   const what = res.status === -1 ? 'red: ' + String(res.error || '').slice(0, 24)
     : res.status > 0 ? 'HTTP ' + res.status : String(res.error || '');
@@ -185,7 +185,7 @@ Page(
     // ---- red ----
 
     poll() {
-      this.request({ method: 'GET_STATE' })
+      this.request({ method: 'GET_STATE' }, { timeout: 15000 })
         .then((res) => {
           const r = interpretState(res, Date.now());
           if (r.kind === 'ok') this.onState(r.view);
@@ -197,7 +197,7 @@ Page(
 
     // PC con una versión de TOW sin /v1/state: se pide solo el uso.
     pollUsage(kind) {
-      this.request({ method: 'GET_USAGE' })
+      this.request({ method: 'GET_USAGE' }, { timeout: 15000 })
         .then((res) => {
           const r = interpretResponse(res, Date.now());
           if (r.kind === 'ok') this.onState({ away: this.state.away, snapshot: r.snapshot, activity: null, events: [] });
